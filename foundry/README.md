@@ -6,6 +6,13 @@ Mini jeu d'usine façon Factorio, en Rust + [macroquad](https://macroquad.rs).
 
 Sous Linux, il faut les libs système habituelles (X11/ALSA/GL) : `libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev`.
 
+## Télécharger le jeu pour Windows
+
+Sans installer Rust, ouvrir l'onglet **Actions** du dépôt, choisir une exécution
+réussie du workflow **Rust**, puis télécharger l'artefact **foundry-windows**.
+Extraire l'archive ZIP et lancer `foundry.exe`. Le workflow peut aussi être lancé
+manuellement avec **Run workflow**.
+
 ## Contrôles
 
 | Action | Touche |
