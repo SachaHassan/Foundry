@@ -1,0 +1,80 @@
+# Foundry
+
+Jeu d'usine façon Factorio, en Rust + [macroquad](https://macroquad.rs).
+
+    cargo run --release
+
+Sous Linux : `libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev`.
+Un workflow GitHub Actions (`.github/workflows/build.yml`) compile des exécutables Windows/Linux/Mac.
+
+## Jouer
+
+Vous êtes un ouvrier (bonhomme orange) : vous vous déplacez, minez à la main et construisez
+avec les ressources de votre sac. Plus de mode dieu.
+
+| Action | Contrôle |
+|---|---|
+| Se déplacer | ZQSD / WASD / flèches |
+| Zoom | Molette |
+| Miner à la main | Rien de sélectionné + clic gauche maintenu sur un gisement |
+| Choisir un bâtiment | 1-9, 0, - ou clic sur la barre (re-cliquer / X = désélectionner) |
+| Construire | Clic gauche (maintenir pour peindre) — consomme le coût affiché |
+| Pivoter | R (sur un bâtiment déjà posé : le re-poser dans une autre direction) |
+| Démonter | Clic droit (coût remboursé, contenu récupéré) |
+| Ouvrir un bâtiment | Clic gauche (rien de sélectionné) ou Maj + clic gauche |
+| Inventaire + fabrication manuelle | E |
+| Recherche | T |
+| Livre de craft | B |
+| Pause / menu | Échap |
+
+Portée limitée (cercle blanc) : approchez-vous pour construire, miner ou démonter.
+
+## Progression suggérée
+
+1. Minez fer, cuivre, pierre, charbon à la main. Fabriquez des engrenages (E).
+2. Foreuse sur un gisement -> convoyeur -> fonderie (5 pierres) -> coffre.
+3. Réglez le coffre (clic) : "Sortie vers l'avant" + filtre pour l'alimenter vers une machine.
+4. Assembleur (réglé sur Pack rouge) + Laboratoire, puis choisissez une recherche (T).
+5. Débloquez : routeur, pont, trieur, convoyeur rapide, acier, science bleue, améliorations...
+6. Objectif final : "Programme spatial".
+
+## Architecture
+
+    src/
+      main.rs          fenêtre + boucle
+      game.rs          entrées, événements UI, simulation à pas fixe, rendu
+      config.rs        constantes d'équilibrage
+      item.rs          Item + Inventory
+      recipes.rs       recettes (données)
+      research/        arbre techno (tech.rs, données), Rules (effets), Research (état)
+      player.rs        joueur : déplacement, sac, minage manuel
+      world/           terrain procédural (gisements finis) + grille + transferts
+      building/        trait Building + 1 fichier par famille (belt, logistics, crafter, chest, lab, miner)
+        inspect.rs     Inspect/Action : contrat entre bâtiments et fenêtre d'inspection
+      ui/              hud, fenêtres, widgets : lit l'état, renvoie des UiEvent
+      viewport.rs, gfx.rs, render.rs   caméra et dessin
+
+## Étendre
+
+- Nouvelle technologie : une entrée dans `TECHS` (+ variante `TechId`, + `TechId::ALL`).
+- Nouvelle recette : `RECIPES` (+ variante `RecipeId`), l'ajouter à un pool.
+- Nouveau bâtiment : implémenter `Building`, variante de `BuildingKind` (label, blurb, cost, create).
+  Son panneau d'inspection s'obtient en renvoyant un `Inspect` : aucune modification de l'UI.
+
+
+## Livre de craft (B)
+
+Il indique, pour chaque objet, la recette, la machine, la durée et la **chaîne de production complète**
+(ex. Engrenage : minerai de fer -> Fonderie -> plaque de fer -> Assembleur -> engrenage), ainsi que les
+ressources brutes nécessaires. Les entrées apparaissent au fil des recherches ; les autres sont en "???" avec un indice.
+Il décrit aussi chaque bâtiment (coût, usage). Toute la logique est dans `craftbook.rs` (données dérivées des recettes et technos).
+
+## Écrans, sons, sauvegarde
+
+- `app.rs` : écran titre -> partie -> pause -> paramètres. `game.rs` ne connaît pas les menus.
+- Musique et bruitages **synthétisés au lancement** (`audio.rs`) : aucun fichier audio à distribuer.
+- Paramètres (volumes, plein écran, aide, sauvegarde auto) : `settings.txt`. Sauvegarde : `save.txt`.
+  Dossier : `%APPDATA%\Foundry` (Windows), `~/Library/Application Support/Foundry` (Mac), `~/.local/share/Foundry` (Linux).
+- Format de sauvegarde texte, une ligne par élément (`save.rs`). Chaque bâtiment écrit/relit lui-même son état
+  (`save_state` / `load_state`) ; le terrain n'enregistre que ce qui a changé par rapport à la graine.
+- Nouvelle partie = graine aléatoire (carte différente à chaque fois). Sauvegarde automatique à la sortie vers le menu principal.
