@@ -4,8 +4,11 @@ Jeu d'usine façon Factorio, en Rust + [macroquad](https://macroquad.rs).
 
     cargo run --release
 
+Pour générer l'exécutable optimisé : `cargo build --release`. Le binaire est créé dans
+`target/release/foundry` (Linux/macOS) ou `target/release/foundry.exe` (Windows).
+
 Sous Linux : `libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev`.
-Un workflow GitHub Actions (`.github/workflows/build.yml`) compile des exécutables Windows/Linux/Mac.
+Le workflow GitHub Actions (`.github/workflows/rust.yml`) vérifie la compilation et les tests.
 
 ## Jouer
 

@@ -4,7 +4,7 @@ mod rules;
 mod tech;
 
 pub use rules::Rules;
-pub use tech::{TechId, TECHS, TECH_COUNT};
+pub use tech::{TechId, TECH_COUNT};
 
 use crate::item::{Inventory, Item};
 
