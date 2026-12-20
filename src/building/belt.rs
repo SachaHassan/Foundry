@@ -1,0 +1,124 @@
+use super::{Building, BuildingKind};
+use crate::config::{BELT_SPACING, BELT_SPEED, FAST_BELT_SPEED};
+use crate::direction::Dir;
+use crate::gfx;
+use crate::item::{Inventory, Item};
+use crate::research::Rules;
+use macroquad::prelude::*;
+use std::f32::consts::PI;
+
+struct BeltItem {
+    item: Item,
+    /// Position le long du convoyeur : 0 (entrée) -> 1 (sortie).
+    pos: f32,
+}
+
+/// Convoyeur normal ou rapide (même logique, vitesse différente).
+pub struct Belt {
+    kind: BuildingKind,
+    dir: Dir,
+    speed: f32,
+    /// Triés du plus avancé (index 0) au moins avancé.
+    items: Vec<BeltItem>,
+}
+
+impl Belt {
+    pub fn new(kind: BuildingKind, dir: Dir) -> Self {
+        let speed = if kind == BuildingKind::FastBelt { FAST_BELT_SPEED } else { BELT_SPEED };
+        Self { kind, dir, speed, items: Vec::new() }
+    }
+
+    fn has_room_at(&self, pos: f32) -> bool {
+        self.items.iter().all(|i| (i.pos - pos).abs() >= BELT_SPACING)
+    }
+}
+
+impl Building for Belt {
+    fn kind(&self) -> BuildingKind {
+        self.kind
+    }
+
+    fn dir(&self) -> Dir {
+        self.dir
+    }
+
+    fn set_dir(&mut self, dir: Dir) {
+        self.dir = dir;
+    }
+
+    fn update(&mut self, dt: f32, _rules: &Rules) {
+        let mut limit = 1.0;
+        for it in &mut self.items {
+            let target = (it.pos + self.speed * dt).min(limit);
+            it.pos = target.max(it.pos);
+            limit = it.pos - BELT_SPACING;
+        }
+    }
+
+    fn peek_output(&self) -> Option<(Item, Dir)> {
+        self.items
+            .first()
+            .filter(|i| i.pos >= 1.0)
+            .map(|i| (i.item, self.dir))
+    }
+
+    fn pop_output(&mut self) -> Option<Item> {
+        self.peek_output()?;
+        Some(self.items.remove(0).item)
+    }
+
+    fn try_input(&mut self, item: Item, from: Dir, _rules: &Rules) -> bool {
+        if from == self.dir {
+            return false; // la source est devant : on ne reçoit pas à contre-sens
+        }
+        let pos = if from == self.dir.opposite() { 0.0 } else { 0.5 };
+        if !self.has_room_at(pos) {
+            return false;
+        }
+        self.items.push(BeltItem { item, pos });
+        self.items.sort_by(|a, b| b.pos.total_cmp(&a.pos));
+        true
+    }
+
+    fn drain(&mut self) -> Inventory {
+        let mut inv = Inventory::default();
+        for it in self.items.drain(..) {
+            inv.add(it.item, 1);
+        }
+        inv
+    }
+
+    fn draw(&self, rect: Rect, time: f32) {
+        let fast = self.kind == BuildingKind::FastBelt;
+        let lp = |u: f32, v: f32| gfx::local_point(rect, self.dir, u, v);
+
+        let base = if fast { Color::new(0.13, 0.17, 0.28, 1.0) } else { Color::new(0.17, 0.18, 0.20, 1.0) };
+        gfx::fill(rect, base);
+
+        // Rails latéraux
+        let rail = if fast { Color::new(0.35, 0.50, 0.75, 1.0) } else { Color::new(0.35, 0.36, 0.40, 1.0) };
+        for side in [-0.38_f32, 0.38] {
+            let (a, b) = (lp(0.0, side), lp(1.0, side));
+            draw_line(a.x, a.y, b.x, b.y, rect.w * 0.06, rail);
+        }
+
+        // Chevrons animés qui défilent à la vitesse du convoyeur
+        let chevron = if fast { (0.45, 0.85, 1.0) } else { (1.0, 0.85, 0.30) };
+        let thickness = rect.w * 0.05;
+        let phase = (time * self.speed) % 0.5;
+        for k in 0..2 {
+            let u = phase + k as f32 * 0.5;
+            let color = Color::new(chevron.0, chevron.1, chevron.2, (PI * u).sin() * 0.4);
+            let tip = lp(u + 0.08, 0.0);
+            for side in [-0.22_f32, 0.22] {
+                let wing = lp(u - 0.08, side);
+                draw_line(wing.x, wing.y, tip.x, tip.y, thickness, color);
+            }
+        }
+
+        // Items transportés
+        for it in &self.items {
+            gfx::item_icon(it.item, lp(0.12 + 0.76 * it.pos, 0.0), rect.w * 0.30);
+        }
+    }
+}
