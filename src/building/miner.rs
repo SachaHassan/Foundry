@@ -4,6 +4,7 @@ use crate::direction::Dir;
 use crate::gfx;
 use crate::item::Item;
 use crate::research::Rules;
+use crate::save::{Out, Tokens};
 use macroquad::prelude::*;
 use std::f32::consts::FRAC_PI_2;
 
@@ -71,6 +72,19 @@ impl Building for Miner {
             info.lines.push("Gisement épuisé !".to_string());
         }
         Some(info)
+    }
+
+    fn save_state(&self, out: &mut Out) {
+        out.num(self.ore.index()).num(self.progress).flag(self.ready).flag(self.active);
+    }
+
+    fn load_state(&mut self, t: &mut Tokens<'_>) {
+        if let Some(ore) = Item::ALL.get(t.usize()).copied() {
+            self.ore = ore;
+        }
+        self.progress = t.f32();
+        self.ready = t.flag();
+        self.active = t.flag();
     }
 
     fn draw(&self, rect: Rect, time: f32) {

@@ -8,8 +8,10 @@ use crate::building::{Building, BuildingKind};
 use crate::direction::Dir;
 use crate::item::{Inventory, Item};
 use crate::research::{Research, Rules, TechId};
+use crate::save::{Out, Tokens};
 
 pub struct World {
+    seed: u32,
     terrain: Terrain,
     tiles: Vec<Option<Box<dyn Building>>>,
 }
@@ -18,7 +20,11 @@ impl World {
     pub fn generate(width: usize, height: usize, seed: u32) -> Self {
         let terrain = Terrain::generate(width, height, seed);
         let tiles = (0..width * height).map(|_| None).collect();
-        Self { terrain, tiles }
+        Self { seed, terrain, tiles }
+    }
+
+    pub fn seed(&self) -> u32 {
+        self.seed
     }
 
     pub fn terrain(&self) -> &Terrain {
@@ -88,6 +94,47 @@ impl World {
     /// Minage manuel d'une unité.
     pub fn extract(&mut self, x: i32, y: i32) -> Option<Item> {
         self.terrain.extract(x, y)
+    }
+
+    /// Écrit le terrain modifié et tous les bâtiments, une ligne par élément.
+    pub fn save_lines(&self, out: &mut Vec<String>) {
+        let fresh = Terrain::generate(self.terrain.width(), self.terrain.height(), self.seed);
+        for (x, y, amount) in self.terrain.changes_vs(&fresh) {
+            out.push(format!("T {x} {y} {amount}"));
+        }
+        let width = self.terrain.width();
+        for (idx, tile) in self.tiles.iter().enumerate() {
+            if let Some(building) = tile {
+                let mut line = Out::new("B");
+                line.num(idx % width).num(idx / width).num(building.kind() as usize).dir(building.dir());
+                building.save_state(&mut line);
+                out.push(line.finish());
+            }
+        }
+    }
+
+    /// Relit une ligne `T` (terrain) ou `B` (bâtiment) ; les autres sont ignorées.
+    pub fn load_line(&mut self, line: &str) {
+        let mut t = Tokens::new(line);
+        match t.word() {
+            Some("T") => {
+                let (x, y, amount) = (t.i32(), t.i32(), t.u32());
+                self.terrain.set_amount(x, y, amount);
+            }
+            Some("B") => {
+                let (x, y) = (t.i32(), t.i32());
+                let kind = BuildingKind::ALL.get(t.usize()).copied();
+                let dir = t.dir();
+                if let (Some(kind), Some(idx)) = (kind, self.index(x, y)) {
+                    // Minerai factice pour la foreuse : son vrai minerai est relu ensuite.
+                    if let Some(mut building) = kind.create(dir, Some(Item::IronOre)) {
+                        building.load_state(&mut t);
+                        self.tiles[idx] = Some(building);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Avance la simulation. Renvoie les technologies terminées pendant ce pas.

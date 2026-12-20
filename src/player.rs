@@ -3,6 +3,7 @@
 use crate::config::{HAND_MINE_TIME, PLAYER_SPEED};
 use crate::item::{Inventory, Item};
 use crate::research::Rules;
+use crate::save::{Out, Tokens};
 use crate::viewport::Viewport;
 use crate::world::{Ground, World};
 use macroquad::prelude::*;
@@ -73,14 +74,15 @@ impl Player {
     }
 
     /// Mine à la main la tuile visée (appelé chaque frame tant que le bouton est maintenu).
-    pub fn mine(&mut self, tile: (i32, i32), dt: f32, world: &mut World, rules: &Rules) {
+    /// Renvoie vrai quand une unité vient d'être minée.
+    pub fn mine(&mut self, tile: (i32, i32), dt: f32, world: &mut World, rules: &Rules) -> bool {
         let ore = world.terrain().get(tile.0, tile.1).and_then(Ground::ore);
         let ok = ore.is_some()
             && self.can_reach(tile.0, tile.1, rules)
             && world.building(tile.0, tile.1).is_none();
         let Some(item) = ore.filter(|_| ok) else {
             self.mining = None;
-            return;
+            return false;
         };
 
         let mining = self.mining.get_or_insert(Mining { tile, progress: 0.0 });
@@ -88,14 +90,29 @@ impl Player {
             *mining = Mining { tile, progress: 0.0 };
         }
         mining.progress += dt * rules.hand_mining;
+        let mut got = false;
         if mining.progress >= HAND_MINE_TIME {
             mining.progress = 0.0;
             if self.inventory.get(item) < rules.backpack {
                 if let Some(mined) = world.extract(tile.0, tile.1) {
                     self.inventory.add(mined, 1);
+                    got = true;
                 }
             }
         }
+        got
+    }
+
+    pub fn save_line(&self) -> String {
+        let mut out = Out::new("P");
+        out.num(self.pos.x).num(self.pos.y).inv(&self.inventory);
+        out.finish()
+    }
+
+    pub fn load(&mut self, t: &mut Tokens<'_>) {
+        let (x, y) = (t.f32(), t.f32());
+        self.pos = vec2(x, y);
+        self.inventory = t.inv();
     }
 
     pub fn draw(&self, view: &Viewport, time: f32) {

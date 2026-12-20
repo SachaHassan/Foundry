@@ -119,3 +119,17 @@ pub fn wrap(text: &str, size: u16, max_w: f32) -> Vec<String> {
     }
     lines
 }
+
+/// Curseur horizontal (0..1) : renvoie la nouvelle valeur.
+pub fn slider(rect: Rect, value: f32) -> f32 {
+    let m = mouse();
+    let grab = Rect::new(rect.x - 8.0, rect.y - 10.0, rect.w + 16.0, rect.h + 20.0);
+    let mut v = value;
+    if is_mouse_button_down(MouseButton::Left) && grab.contains(m) {
+        v = ((m.x - rect.x) / rect.w).clamp(0.0, 1.0);
+    }
+    gfx::fill(rect, Color::new(0.0, 0.0, 0.0, 0.6));
+    draw_rectangle(rect.x, rect.y, rect.w * v, rect.h, Color::new(0.4, 0.7, 1.0, 0.9));
+    draw_circle(rect.x + rect.w * v, rect.y + rect.h / 2.0, rect.h * 0.9, WHITE);
+    v
+}

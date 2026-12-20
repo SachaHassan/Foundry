@@ -5,6 +5,7 @@ use crate::gfx;
 use crate::item::{Inventory, Item};
 use crate::recipes::{self, RecipeId};
 use crate::research::Rules;
+use crate::save::{Out, Tokens};
 use macroquad::prelude::*;
 
 struct ActiveCraft {
@@ -213,6 +214,50 @@ impl Building for Crafter {
             }
             _ => {}
         }
+    }
+
+    fn save_state(&self, out: &mut Out) {
+        out.num(self.selected.map_or(0, |id| id as usize + 1));
+        out.inv(&self.input);
+        out.num(self.output.len());
+        for item in &self.output {
+            out.num(item.index());
+        }
+        match &self.active {
+            Some(a) => {
+                out.flag(true).num(a.recipe as usize).num(a.elapsed);
+            }
+            None => {
+                out.flag(false);
+            }
+        }
+    }
+
+    fn load_state(&mut self, t: &mut Tokens<'_>) {
+        let sel = t.usize();
+        let loaded = if sel == 0 { None } else { RecipeId::ALL.get(sel - 1).copied() };
+        if self.manual {
+            if let Some(id) = loaded {
+                if self.pool.contains(&id) {
+                    self.selected = Some(id);
+                }
+            }
+        }
+        self.input = t.inv();
+        let n = t.usize().min(CRAFTER_OUTPUT_CAP + 2);
+        self.output.clear();
+        for _ in 0..n {
+            if let Some(item) = Item::ALL.get(t.usize()).copied() {
+                self.output.push(item);
+            }
+        }
+        self.active = if t.flag() {
+            let idx = t.usize();
+            let elapsed = t.f32();
+            RecipeId::ALL.get(idx).copied().map(|recipe| ActiveCraft { recipe, elapsed })
+        } else {
+            None
+        };
     }
 
     fn drain(&mut self) -> Inventory {

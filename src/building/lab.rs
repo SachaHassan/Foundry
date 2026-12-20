@@ -4,6 +4,7 @@ use crate::direction::Dir;
 use crate::gfx;
 use crate::item::{Inventory, Item};
 use crate::research::Rules;
+use crate::save::{Out, Tokens};
 use macroquad::prelude::*;
 
 const PACKS: [Item; 2] = [Item::RedPack, Item::BluePack];
@@ -88,6 +89,29 @@ impl Building for Lab {
             }
             _ => {}
         }
+    }
+
+    fn save_state(&self, out: &mut Out) {
+        out.inv(&self.input);
+        match self.working {
+            Some((item, elapsed)) => {
+                out.flag(true).num(item.index()).num(elapsed);
+            }
+            None => {
+                out.flag(false);
+            }
+        }
+    }
+
+    fn load_state(&mut self, t: &mut Tokens<'_>) {
+        self.input = t.inv();
+        self.working = if t.flag() {
+            let idx = t.usize();
+            let elapsed = t.f32();
+            Item::ALL.get(idx).copied().map(|item| (item, elapsed))
+        } else {
+            None
+        };
     }
 
     fn drain(&mut self) -> Inventory {

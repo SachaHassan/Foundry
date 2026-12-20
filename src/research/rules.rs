@@ -65,6 +65,10 @@ impl Rules {
         }
     }
 
+    pub fn building_unlocked(&self, kind: BuildingKind) -> bool {
+        self.buildings[kind as usize]
+    }
+
     pub fn recipe_unlocked(&self, id: RecipeId) -> bool {
         self.recipes[id as usize]
     }

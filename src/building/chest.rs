@@ -4,6 +4,7 @@ use crate::direction::Dir;
 use crate::gfx;
 use crate::item::{Inventory, Item, ITEM_COUNT};
 use crate::research::Rules;
+use crate::save::{Out, Tokens};
 use macroquad::prelude::*;
 
 /// Coffre configurable : stocke tout, et peut éjecter son contenu vers l'avant
@@ -100,6 +101,17 @@ impl Building for Chest {
             Action::ToggleOutput => self.output_on = !self.output_on,
             Action::SetRecipe(_) => {}
         }
+    }
+
+    fn save_state(&self, out: &mut Out) {
+        out.item_opt(self.filter).flag(self.output_on).num(self.cursor).inv(&self.stock);
+    }
+
+    fn load_state(&mut self, t: &mut Tokens<'_>) {
+        self.filter = t.item_opt();
+        self.output_on = t.flag();
+        self.cursor = t.usize() % ITEM_COUNT;
+        self.stock = t.inv();
     }
 
     fn drain(&mut self) -> Inventory {

@@ -4,9 +4,10 @@ mod rules;
 mod tech;
 
 pub use rules::Rules;
-pub use tech::{TechId, TECH_COUNT};
+pub use tech::{Effect, TechId, TECHS, TECH_COUNT};
 
 use crate::item::{Inventory, Item};
+use crate::save::{Out, Tokens};
 
 pub struct Research {
     done: [bool; TECH_COUNT],
@@ -79,6 +80,43 @@ impl Research {
             }
         }
         left
+    }
+
+    pub fn save_line(&self) -> String {
+        let mut out = Out::new("R");
+        out.num(self.current.map_or(0, |id| id as usize + 1));
+        for done in self.done {
+            out.flag(done);
+        }
+        for progress in &self.progress {
+            out.inv(progress);
+        }
+        out.finish()
+    }
+
+    pub fn load(&mut self, t: &mut Tokens<'_>) {
+        let current = t.usize();
+        self.current = if current == 0 { None } else { TechId::ALL.get(current - 1).copied() };
+        for done in self.done.iter_mut() {
+            *done = t.flag();
+        }
+        for progress in self.progress.iter_mut() {
+            *progress = t.inv();
+        }
+        // Les règles sont dérivées : on les reconstruit depuis les technos terminées.
+        self.rules = Rules::base();
+        for id in TechId::ALL {
+            if self.done[id as usize] {
+                for effect in id.def().effects {
+                    self.rules.apply(effect);
+                }
+            }
+        }
+        if let Some(id) = self.current {
+            if self.done[id as usize] {
+                self.current = None;
+            }
+        }
     }
 
     /// Un laboratoire livre un pack. Renvoie la techno si elle vient de se terminer.

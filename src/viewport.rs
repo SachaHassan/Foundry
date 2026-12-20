@@ -48,6 +48,10 @@ impl Viewport {
         )
     }
 
+    pub fn set_center(&mut self, center: Vec2) {
+        self.center = center;
+    }
+
     pub fn zoom(&self) -> f32 {
         self.zoom
     }

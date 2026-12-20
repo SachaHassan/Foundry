@@ -1,16 +1,21 @@
-//! Orchestration : lit les entrées, applique les événements d'interface,
-//! fait avancer la simulation et dessine.
+//! Une partie en cours : entrées, événements d'interface, simulation à pas fixe, rendu,
+//! sauvegarde/chargement. Les écrans (titre, pause) sont gérés par `App`.
 
+use crate::audio::Sfx;
 use crate::building::BuildingKind;
 use crate::config::*;
+use crate::craftbook;
 use crate::direction::Dir;
+use crate::item::Item;
+use crate::persist::Settings;
 use crate::player::Player;
 use crate::recipes::RecipeId;
+use crate::render;
 use crate::research::{Research, TechId};
+use crate::save::{Out, Tokens};
 use crate::ui::{self, Toast, UiEvent, UiState, UiView};
 use crate::viewport::Viewport;
 use crate::world::{Ground, World};
-use crate::render;
 use macroquad::prelude::*;
 
 const SLOT_KEYS: [KeyCode; 11] = [
@@ -27,6 +32,14 @@ const SLOT_KEYS: [KeyCode; 11] = [
     KeyCode::Minus,
 ];
 
+const SAVE_HEADER: &str = "FOUNDRY 1";
+
+/// Ce que `Game::update` demande à l'application.
+pub struct Flow {
+    pub pause: bool,
+    pub autosave: bool,
+}
+
 pub struct Game {
     world: World,
     research: Research,
@@ -36,36 +49,109 @@ pub struct Game {
     inspected: Option<(i32, i32)>,
     selected: Option<BuildingKind>,
     unlocked: Vec<BuildingKind>,
+    known_items: Vec<Item>,
     dir: Dir,
     accumulator: f32,
     toasts: Vec<Toast>,
+    playtime: f32,
+    autosave_timer: f32,
+    show_help: bool,
+    sfx: Vec<Sfx>,
+    pause_requested: bool,
 }
 
 impl Game {
-    pub fn new() -> Self {
+    pub fn new(seed: u32) -> Self {
         let spawn = vec2(MAP_WIDTH as f32 / 2.0 + 0.5, MAP_HEIGHT as f32 / 2.0 + 0.5);
-        let research = Research::new();
-        let unlocked = research.rules().unlocked_buildings();
         let mut game = Self {
-            world: World::generate(MAP_WIDTH, MAP_HEIGHT, MAP_SEED),
-            research,
+            world: World::generate(MAP_WIDTH, MAP_HEIGHT, seed),
+            research: Research::new(),
             player: Player::new(spawn),
             view: Viewport::new(spawn, DEFAULT_ZOOM),
             ui: UiState::default(),
             inspected: None,
             selected: None,
-            unlocked,
+            unlocked: Vec::new(),
+            known_items: Vec::new(),
             dir: Dir::Right,
             accumulator: 0.0,
             toasts: Vec::new(),
+            playtime: 0.0,
+            autosave_timer: 0.0,
+            show_help: true,
+            sfx: Vec::new(),
+            pause_requested: false,
         };
+        game.refresh_unlocks();
+        game
+    }
+
+    pub fn new_game(seed: u32) -> Self {
+        let mut game = Self::new(seed);
         game.toast("Maintenez le clic gauche sur un gisement pour miner à la main");
         game
     }
 
+    pub fn playtime(&self) -> f32 {
+        self.playtime
+    }
+
+    /// Effets sonores à jouer (vidés à chaque appel).
+    pub fn take_sfx(&mut self) -> Vec<Sfx> {
+        std::mem::take(&mut self.sfx)
+    }
+
+    // -------------------------------------------------------------- Sauvegarde
+
+    pub fn to_save_string(&self) -> String {
+        let mut lines = vec![SAVE_HEADER.to_string()];
+        let mut meta = Out::new("M");
+        meta.num(self.world.seed()).num(self.playtime);
+        lines.push(meta.finish());
+        lines.push(self.player.save_line());
+        lines.push(self.research.save_line());
+        self.world.save_lines(&mut lines);
+        lines.join("\n")
+    }
+
+    pub fn from_save(text: &str) -> Option<Game> {
+        let mut lines = text.lines();
+        if lines.next()?.trim() != SAVE_HEADER {
+            return None;
+        }
+        let mut meta = Tokens::new(lines.next()?);
+        if meta.word() != Some("M") {
+            return None;
+        }
+        let seed = meta.u32();
+        let playtime = meta.f32();
+
+        let mut game = Game::new(seed);
+        game.playtime = playtime;
+        for line in lines {
+            let mut t = Tokens::new(line);
+            match t.word() {
+                Some("P") => game.player.load(&mut t),
+                Some("R") => game.research.load(&mut t),
+                _ => game.world.load_line(line),
+            }
+        }
+        game.refresh_unlocks();
+        game.view.set_center(game.player.pos());
+        Some(game)
+    }
+
+    fn refresh_unlocks(&mut self) {
+        self.unlocked = self.research.rules().unlocked_buildings();
+        self.known_items = craftbook::known_items(self.research.rules());
+    }
+
     // ------------------------------------------------------------- Mise à jour
 
-    pub fn update(&mut self, dt: f32) {
+    pub fn update(&mut self, dt: f32, settings: &Settings) -> Flow {
+        self.show_help = settings.show_help;
+        self.playtime += dt;
+
         let mouse: Vec2 = mouse_position().into();
         let over_ui = self.over_ui(mouse);
 
@@ -87,18 +173,50 @@ impl Game {
                 self.inspected = None;
             }
         }
+
+        let mut flow = Flow { pause: std::mem::take(&mut self.pause_requested), autosave: false };
+        if settings.autosave_minutes > 0 {
+            self.autosave_timer += dt;
+            if self.autosave_timer >= settings.autosave_minutes as f32 * 60.0 {
+                self.autosave_timer = 0.0;
+                flow.autosave = true;
+            }
+        }
+        flow
     }
 
     fn over_ui(&self, mouse: Vec2) -> bool {
-        ui::is_over_ui(&self.ui, self.inspected.is_some(), self.unlocked.len(), mouse)
+        ui::is_over_ui(&self.ui, self.inspected.is_some(), self.unlocked.len(), self.show_help, mouse)
+    }
+
+    fn close_windows(&mut self) {
+        self.ui.inventory_open = false;
+        self.ui.research_open = false;
+        self.ui.book_open = false;
+    }
+
+    fn any_window_open(&self) -> bool {
+        self.ui.inventory_open || self.ui.research_open || self.ui.book_open
     }
 
     fn handle_keys(&mut self) {
         if is_key_pressed(KeyCode::E) {
-            self.ui.inventory_open = !self.ui.inventory_open;
+            let open = !self.ui.inventory_open;
+            self.close_windows();
+            self.ui.inventory_open = open;
+            self.sfx.push(Sfx::Open);
         }
         if is_key_pressed(KeyCode::T) {
-            self.ui.research_open = !self.ui.research_open;
+            let open = !self.ui.research_open;
+            self.close_windows();
+            self.ui.research_open = open;
+            self.sfx.push(Sfx::Open);
+        }
+        if is_key_pressed(KeyCode::B) {
+            let open = !self.ui.book_open;
+            self.close_windows();
+            self.ui.book_open = open;
+            self.sfx.push(Sfx::Open);
         }
         if is_key_pressed(KeyCode::R) {
             self.dir = self.dir.cw();
@@ -109,11 +227,12 @@ impl Game {
         if is_key_pressed(KeyCode::Escape) {
             if self.inspected.is_some() {
                 self.inspected = None;
-            } else if self.ui.inventory_open || self.ui.research_open {
-                self.ui.inventory_open = false;
-                self.ui.research_open = false;
-            } else {
+            } else if self.any_window_open() {
+                self.close_windows();
+            } else if self.selected.is_some() {
                 self.selected = None;
+            } else {
+                self.pause_requested = true;
             }
         }
         for (i, key) in SLOT_KEYS.iter().enumerate() {
@@ -127,6 +246,7 @@ impl Game {
 
     fn toggle_selection(&mut self, kind: BuildingKind) {
         self.selected = if self.selected == Some(kind) { None } else { Some(kind) };
+        self.sfx.push(Sfx::Click);
     }
 
     fn handle_movement(&mut self, dt: f32) {
@@ -161,6 +281,7 @@ impl Game {
         let has_building = self.world.building(x, y).is_some();
         if is_mouse_button_pressed(MouseButton::Left) && has_building && (self.selected.is_none() || shift) {
             self.inspected = Some((x, y));
+            self.sfx.push(Sfx::Open);
             self.player.stop_mining();
             return;
         }
@@ -174,7 +295,9 @@ impl Game {
             }
             None => {
                 if is_mouse_button_down(MouseButton::Left) {
-                    self.player.mine((x, y), dt, &mut self.world, self.research.rules());
+                    if self.player.mine((x, y), dt, &mut self.world, self.research.rules()) {
+                        self.sfx.push(Sfx::Mine);
+                    }
                 } else {
                     self.player.stop_mining();
                 }
@@ -187,17 +310,22 @@ impl Game {
             return;
         }
         if !self.player.can_reach(x, y, self.research.rules()) {
-            self.toast("Trop loin !");
+            self.warn("Trop loin !");
             return;
         }
         let rotating = self.world.building(x, y).is_some();
         let cost = kind.cost();
         if !rotating && !self.player.inventory.contains_all(cost) {
-            self.toast("Ressources insuffisantes");
+            self.warn("Ressources insuffisantes");
             return;
         }
-        if self.world.place(kind, self.dir, x, y) && !rotating {
-            self.player.inventory.take(cost);
+        if self.world.place(kind, self.dir, x, y) {
+            if rotating {
+                self.sfx.push(Sfx::Click);
+            } else {
+                self.player.inventory.take(cost);
+                self.sfx.push(Sfx::Place);
+            }
         }
     }
 
@@ -206,12 +334,13 @@ impl Game {
             return;
         }
         if !self.player.can_reach(x, y, self.research.rules()) {
-            self.toast("Trop loin !");
+            self.warn("Trop loin !");
             return;
         }
         if let Some((kind, contents)) = self.world.remove(x, y) {
             self.player.inventory.add_all(kind.cost());
             self.player.inventory.merge(&contents);
+            self.sfx.push(Sfx::Remove);
             if self.inspected == Some((x, y)) {
                 self.inspected = None;
             }
@@ -231,17 +360,48 @@ impl Game {
     }
 
     fn on_tech_completed(&mut self, id: TechId) {
-        self.unlocked = self.research.rules().unlocked_buildings();
+        let old_buildings = std::mem::take(&mut self.unlocked);
+        let old_items = std::mem::take(&mut self.known_items);
+        self.refresh_unlocks();
+        self.sfx.push(Sfx::Research);
         self.toast(&format!("Recherche terminée : {}", id.def().name));
+
+        let new_buildings: Vec<BuildingKind> = self
+            .unlocked
+            .iter()
+            .copied()
+            .filter(|k| !old_buildings.contains(k))
+            .collect();
+        let new_items: Vec<Item> = self
+            .known_items
+            .iter()
+            .copied()
+            .filter(|i| !old_items.contains(i))
+            .collect();
+        for kind in new_buildings {
+            self.toast(&format!("Nouveau bâtiment : {}", kind.label()));
+        }
+        for item in new_items {
+            self.toast(&format!("Livre de craft (B) : {}", item.label()));
+        }
     }
 
-    fn toast(&mut self, text: &str) {
+    /// Affiche un message. Renvoie faux s'il était déjà affiché.
+    fn toast(&mut self, text: &str) -> bool {
         if self.toasts.iter().any(|t| t.text == text && t.ttl > 1.0) {
-            return;
+            return false;
         }
         self.toasts.push(Toast { text: text.to_string(), ttl: 3.5 });
-        if self.toasts.len() > 4 {
+        if self.toasts.len() > 5 {
             self.toasts.remove(0);
+        }
+        true
+    }
+
+    /// Message d'erreur + son (une seule fois tant que le message est visible).
+    fn warn(&mut self, text: &str) {
+        if self.toast(text) {
+            self.sfx.push(Sfx::Error);
         }
     }
 
@@ -261,10 +421,12 @@ impl Game {
                 UiEvent::HandCraft(id, n) => self.hand_craft(id, n),
                 UiEvent::SelectResearch(id) => {
                     if self.research.select(id) {
+                        self.sfx.push(Sfx::Click);
                         self.toast(&format!("Recherche lancée : {}", id.def().name));
                     }
                 }
                 UiEvent::Machine(action) => {
+                    self.sfx.push(Sfx::Click);
                     if let Some((x, y)) = self.inspected {
                         let rules = self.research.rules();
                         if let Some(building) = self.world.building_mut(x, y) {
@@ -272,8 +434,18 @@ impl Game {
                         }
                     }
                 }
+                UiEvent::BookTab(tab) => {
+                    self.ui.book_tab = tab;
+                    self.ui.book_sel = None;
+                    self.sfx.push(Sfx::Click);
+                }
+                UiEvent::BookSelect(sel) => {
+                    self.ui.book_sel = Some(sel);
+                    self.sfx.push(Sfx::Click);
+                }
                 UiEvent::CloseInventory => self.ui.inventory_open = false,
                 UiEvent::CloseResearch => self.ui.research_open = false,
+                UiEvent::CloseBook => self.ui.book_open = false,
                 UiEvent::CloseInspect => self.inspected = None,
             }
         }
@@ -282,6 +454,7 @@ impl Game {
     fn hand_craft(&mut self, id: RecipeId, n: u32) {
         let data = id.data();
         let cap = self.research.rules().backpack;
+        let mut crafted = false;
         for _ in 0..n {
             let inv = &mut self.player.inventory;
             if !inv.contains_all(data.inputs) || inv.get(data.output) >= cap {
@@ -289,20 +462,29 @@ impl Game {
             }
             inv.take(data.inputs);
             inv.add(data.output, 1);
+            crafted = true;
+        }
+        if crafted {
+            self.sfx.push(Sfx::Craft);
         }
     }
 
     // ------------------------------------------------------------------ Rendu
 
-    pub fn draw(&mut self) {
+    /// Monde + joueur. `interactive` ajoute l'aperçu de construction sous le curseur.
+    pub fn draw_scene(&self, time: f32, interactive: bool) {
         clear_background(Color::new(0.05, 0.06, 0.07, 1.0));
-        let time = get_time() as f32;
-        let mouse: Vec2 = mouse_position().into();
-
         render::draw_world(&self.world, &self.view, time);
-        self.draw_ghost(mouse, time);
+        if interactive {
+            let mouse: Vec2 = mouse_position().into();
+            self.draw_ghost(mouse, time);
+        }
         self.player.draw(&self.view, time);
+    }
 
+    /// Interface par-dessus la scène ; applique les événements qu'elle produit.
+    pub fn draw_hud(&mut self, time: f32) {
+        let mouse: Vec2 = mouse_position().into();
         let events = self.build_ui(mouse, time);
         self.apply_events(events);
     }
@@ -324,6 +506,7 @@ impl Game {
             inspect: inspect.as_ref(),
             toasts: &self.toasts,
             tooltip,
+            show_help: self.show_help,
             time,
         };
         ui::draw(&self.ui, &view)
@@ -370,8 +553,7 @@ impl Game {
                 ghost.draw(rect, time);
             }
         }
-        let placeable = self.world.can_place(kind, self.dir, x, y)
-            && self.player.can_reach(x, y, rules);
+        let placeable = self.world.can_place(kind, self.dir, x, y) && self.player.can_reach(x, y, rules);
         let affordable = existing || self.player.inventory.contains_all(kind.cost());
         let color = if !placeable {
             Color::new(1.0, 0.3, 0.3, 0.9)

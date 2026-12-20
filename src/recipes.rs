@@ -34,6 +34,16 @@ pub static RECIPES: [Recipe; RECIPE_COUNT] = [
 ];
 
 impl RecipeId {
+    pub const ALL: [RecipeId; RECIPE_COUNT] = [
+        RecipeId::SmeltIron,
+        RecipeId::SmeltCopper,
+        RecipeId::MakeSteel,
+        RecipeId::Gear,
+        RecipeId::Circuit,
+        RecipeId::RedPack,
+        RecipeId::BluePack,
+    ];
+
     pub fn data(self) -> &'static Recipe {
         &RECIPES[self as usize]
     }

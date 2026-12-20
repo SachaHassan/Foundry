@@ -5,6 +5,7 @@ use crate::direction::Dir;
 use crate::gfx;
 use crate::item::{Inventory, Item};
 use crate::research::Rules;
+use crate::save::{Out, Tokens};
 use macroquad::prelude::*;
 
 // ---------------------------------------------------------------- Routeur
@@ -61,6 +62,27 @@ impl Building for Router {
         }
         self.slot = Some((item, from));
         true
+    }
+
+    fn save_state(&self, out: &mut Out) {
+        match self.slot {
+            Some((item, from)) => {
+                out.flag(true).num(item.index()).dir(from);
+            }
+            None => {
+                out.flag(false);
+            }
+        }
+        out.num(self.cursor);
+    }
+
+    fn load_state(&mut self, t: &mut Tokens<'_>) {
+        if t.flag() {
+            let idx = t.usize();
+            let from = t.dir();
+            self.slot = Item::ALL.get(idx).copied().map(|item| (item, from));
+        }
+        self.cursor = t.usize() % 4;
     }
 
     fn drain(&mut self) -> Inventory {
@@ -171,6 +193,16 @@ impl Building for Sorter {
         }
     }
 
+    fn save_state(&self, out: &mut Out) {
+        out.item_opt(self.filter).item_opt(self.slot).flag(self.flip);
+    }
+
+    fn load_state(&mut self, t: &mut Tokens<'_>) {
+        self.filter = t.item_opt();
+        self.slot = t.item_opt();
+        self.flip = t.flag();
+    }
+
     fn drain(&mut self) -> Inventory {
         let mut inv = Inventory::default();
         if let Some(item) = self.slot.take() {
@@ -253,6 +285,20 @@ impl Building for Junction {
         }
         self.slots[i] = Some(item);
         true
+    }
+
+    fn save_state(&self, out: &mut Out) {
+        for slot in &self.slots {
+            out.item_opt(*slot);
+        }
+        out.num(self.cursor);
+    }
+
+    fn load_state(&mut self, t: &mut Tokens<'_>) {
+        for slot in self.slots.iter_mut() {
+            *slot = t.item_opt();
+        }
+        self.cursor = t.usize() % 4;
     }
 
     fn drain(&mut self) -> Inventory {

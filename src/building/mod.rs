@@ -13,6 +13,7 @@ pub use inspect::{Action, FilterPick, Inspect, RecipePick};
 use crate::direction::Dir;
 use crate::item::{Inventory, Item};
 use crate::research::Rules;
+use crate::save::{Out, Tokens};
 use belt::Belt;
 use chest::Chest;
 use crafter::Crafter;
@@ -61,6 +62,11 @@ pub trait Building {
     fn drain(&mut self) -> Inventory {
         Inventory::default()
     }
+
+    /// Sauvegarde : écrit l'état propre au bâtiment (après x, y, type, direction).
+    fn save_state(&self, _out: &mut Out) {}
+    /// Chargement : relit exactement ce que `save_state` a écrit.
+    fn load_state(&mut self, _t: &mut Tokens<'_>) {}
 
     fn draw(&self, rect: Rect, time: f32);
 }

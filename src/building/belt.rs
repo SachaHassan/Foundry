@@ -4,6 +4,7 @@ use crate::direction::Dir;
 use crate::gfx;
 use crate::item::{Inventory, Item};
 use crate::research::Rules;
+use crate::save::{Out, Tokens};
 use macroquad::prelude::*;
 use std::f32::consts::PI;
 
@@ -78,6 +79,26 @@ impl Building for Belt {
         self.items.push(BeltItem { item, pos });
         self.items.sort_by(|a, b| b.pos.total_cmp(&a.pos));
         true
+    }
+
+    fn save_state(&self, out: &mut Out) {
+        out.num(self.items.len());
+        for it in &self.items {
+            out.num(it.item.index()).num(it.pos);
+        }
+    }
+
+    fn load_state(&mut self, t: &mut Tokens<'_>) {
+        let n = t.usize().min(8);
+        self.items.clear();
+        for _ in 0..n {
+            let idx = t.usize();
+            let pos = t.f32().clamp(0.0, 1.0);
+            if let Some(item) = Item::ALL.get(idx).copied() {
+                self.items.push(BeltItem { item, pos });
+            }
+        }
+        self.items.sort_by(|a, b| b.pos.total_cmp(&a.pos));
     }
 
     fn drain(&mut self) -> Inventory {

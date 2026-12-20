@@ -31,7 +31,7 @@ pub fn resources_rect(rows: usize) -> Rect {
 }
 
 pub fn help_rect() -> Rect {
-    Rect::new(10.0, screen_height() - 130.0, 290.0, 120.0)
+    Rect::new(10.0, screen_height() - 150.0, 290.0, 140.0)
 }
 
 pub fn draw_resources(view: &UiView) {
@@ -70,12 +70,13 @@ pub fn draw_resources(view: &UiView) {
 }
 
 pub fn draw_help() {
-    const LINES: [&str; 6] = [
+    const LINES: [&str; 7] = [
         "ZQSD : se déplacer   Molette : zoom",
         "Clic g. : construire / miner / ouvrir",
         "Clic d. : démonter (remboursé)",
         "R : pivoter   X : désélectionner",
         "E : inventaire   T : recherche",
+        "B : livre de craft   Échap : pause",
         "Maj + clic g. : ouvrir un bâtiment",
     ];
     let r = help_rect();

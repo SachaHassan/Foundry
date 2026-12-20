@@ -27,6 +27,8 @@ avec les ressources de votre sac. Plus de mode dieu.
 | Ouvrir un bâtiment | Clic gauche (rien de sélectionné) ou Maj + clic gauche |
 | Inventaire + fabrication manuelle | E |
 | Recherche | T |
+| Livre de craft | B |
+| Pause / menu | Échap |
 
 Portée limitée (cercle blanc) : approchez-vous pour construire, miner ou démonter.
 
@@ -61,3 +63,21 @@ Portée limitée (cercle blanc) : approchez-vous pour construire, miner ou démo
 - Nouvelle recette : `RECIPES` (+ variante `RecipeId`), l'ajouter à un pool.
 - Nouveau bâtiment : implémenter `Building`, variante de `BuildingKind` (label, blurb, cost, create).
   Son panneau d'inspection s'obtient en renvoyant un `Inspect` : aucune modification de l'UI.
+
+
+## Livre de craft (B)
+
+Il indique, pour chaque objet, la recette, la machine, la durée et la **chaîne de production complète**
+(ex. Engrenage : minerai de fer -> Fonderie -> plaque de fer -> Assembleur -> engrenage), ainsi que les
+ressources brutes nécessaires. Les entrées apparaissent au fil des recherches ; les autres sont en "???" avec un indice.
+Il décrit aussi chaque bâtiment (coût, usage). Toute la logique est dans `craftbook.rs` (données dérivées des recettes et technos).
+
+## Écrans, sons, sauvegarde
+
+- `app.rs` : écran titre -> partie -> pause -> paramètres. `game.rs` ne connaît pas les menus.
+- Musique et bruitages **synthétisés au lancement** (`audio.rs`) : aucun fichier audio à distribuer.
+- Paramètres (volumes, plein écran, aide, sauvegarde auto) : `settings.txt`. Sauvegarde : `save.txt`.
+  Dossier : `%APPDATA%\Foundry` (Windows), `~/Library/Application Support/Foundry` (Mac), `~/.local/share/Foundry` (Linux).
+- Format de sauvegarde texte, une ligne par élément (`save.rs`). Chaque bâtiment écrit/relit lui-même son état
+  (`save_state` / `load_state`) ; le terrain n'enregistre que ce qui a changé par rapport à la graine.
+- Nouvelle partie = graine aléatoire (carte différente à chaque fois). Sauvegarde automatique à la sortie vers le menu principal.

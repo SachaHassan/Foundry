@@ -80,6 +80,26 @@ impl Terrain {
         self.index(x, y).map_or(0, |i| self.amounts[i])
     }
 
+    /// Tuiles dont la quantité diffère d'un terrain neuf (pour la sauvegarde).
+    pub fn changes_vs(&self, fresh: &Terrain) -> Vec<(i32, i32, u32)> {
+        let mut out = Vec::new();
+        for (idx, &amount) in self.amounts.iter().enumerate() {
+            if amount != fresh.amounts[idx] {
+                out.push(((idx % self.width) as i32, (idx / self.width) as i32, amount));
+            }
+        }
+        out
+    }
+
+    pub fn set_amount(&mut self, x: i32, y: i32, amount: u32) {
+        if let Some(idx) = self.index(x, y) {
+            self.amounts[idx] = amount;
+            if amount == 0 && matches!(self.cells[idx], Ground::Ore(_)) {
+                self.cells[idx] = Ground::Grass;
+            }
+        }
+    }
+
     /// Prélève une unité sur le gisement. La tuile redevient de l'herbe une fois vide.
     pub fn extract(&mut self, x: i32, y: i32) -> Option<Item> {
         let idx = self.index(x, y)?;
