@@ -1,5 +1,5 @@
 use super::{Building, BuildingKind};
-use crate::config::{BELT_SPACING, BELT_SPEED, FAST_BELT_SPEED};
+use crate::config::{BELT_PULL_MIN, BELT_SPACING, BELT_SPEED, FAST_BELT_SPEED};
 use crate::direction::Dir;
 use crate::gfx;
 use crate::item::{Inventory, Item};
@@ -79,6 +79,25 @@ impl Building for Belt {
         self.items.push(BeltItem { item, pos });
         self.items.sort_by(|a, b| b.pos.total_cmp(&a.pos));
         true
+    }
+
+    fn pullable(&self, toward: Dir) -> Vec<Item> {
+        if self.dir != toward {
+            return Vec::new(); // ce convoyeur ne pointe pas vers le voisin
+        }
+        let mut out = Vec::new();
+        for it in &self.items {
+            if it.pos >= BELT_PULL_MIN && !out.contains(&it.item) {
+                out.push(it.item);
+            }
+        }
+        out
+    }
+
+    fn take_item(&mut self, item: Item) {
+        if let Some(i) = self.items.iter().position(|it| it.item == item && it.pos >= BELT_PULL_MIN) {
+            self.items.remove(i);
+        }
     }
 
     fn save_state(&self, out: &mut Out) {

@@ -164,6 +164,12 @@ impl Building for Crafter {
                 .map(|&(item, n)| format!("{} {}", n, item.label()))
                 .collect();
             info.lines.push(format!("Besoin : {}", needs.join(" + ")));
+            for &(item, n) in id.data().inputs {
+                let have = self.input.get(item);
+                if have < n {
+                    info.lines.push(format!("En attente : {} ({}/{})", item.label(), have, n));
+                }
+            }
         }
 
         for item in Item::ALL {
@@ -214,6 +220,10 @@ impl Building for Crafter {
             }
             _ => {}
         }
+    }
+
+    fn can_pull(&self) -> bool {
+        true
     }
 
     fn save_state(&self, out: &mut Out) {

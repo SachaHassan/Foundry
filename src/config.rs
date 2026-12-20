@@ -12,6 +12,8 @@ pub const BELT_SPEED: f32 = 1.6;
 pub const FAST_BELT_SPEED: f32 = 3.4;
 /// Écart minimal entre deux items sur un convoyeur (fraction de tuile).
 pub const BELT_SPACING: f32 = 0.28;
+/// Position minimale (sur la dernière tuile) à partir de laquelle une machine peut aspirer un objet.
+pub const BELT_PULL_MIN: f32 = 0.35;
 
 /// Temps entre deux minerais extraits par une foreuse.
 pub const MINER_PERIOD: f32 = 1.2;

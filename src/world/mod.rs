@@ -154,8 +154,41 @@ impl World {
             }
         }
 
+        self.pull_items(&rules);
         self.transfer_items(&rules);
         completed
+    }
+
+    /// Les consommateurs (machines, labos) aspirent dans les convoyeurs voisins qui pointent vers eux
+    /// les objets dont ils ont besoin, même hors de la tête de file : un objet inutile en tête
+    /// ne bloque plus l'arrivée des autres ingrédients.
+    fn pull_items(&mut self, rules: &Rules) {
+        let width = self.terrain.width();
+        for idx in 0..self.tiles.len() {
+            if !self.tiles[idx].as_ref().is_some_and(|b| b.can_pull()) {
+                continue;
+            }
+            let (x, y) = ((idx % width) as i32, (idx / width) as i32);
+            for dir in Dir::ALL {
+                let (dx, dy) = dir.delta();
+                let Some(neighbor) = self.index(x + dx, y + dy) else {
+                    continue;
+                };
+                let candidates = match self.tiles[neighbor].as_ref() {
+                    Some(n) => n.pullable(dir.opposite()),
+                    None => continue,
+                };
+                for item in candidates {
+                    let accepted = self.tiles[idx].as_mut().is_some_and(|b| b.try_input(item, dir, rules));
+                    if accepted {
+                        if let Some(n) = self.tiles[neighbor].as_mut() {
+                            n.take_item(item);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     /// Chaque bâtiment qui a un item prêt tente de le passer à la tuile visée.

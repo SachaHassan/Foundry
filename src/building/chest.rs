@@ -61,6 +61,14 @@ impl Building for Chest {
         Some(item)
     }
 
+    fn output_refused(&mut self) {
+        if self.filter.is_none() {
+            if let Some(item) = self.pick() {
+                self.cursor = (item.index() + 1) % ITEM_COUNT;
+            }
+        }
+    }
+
     fn try_input(&mut self, item: Item, _from: Dir, _rules: &Rules) -> bool {
         if self.stock.total() >= CHEST_CAPACITY {
             return false;

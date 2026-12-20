@@ -91,6 +91,10 @@ impl Building for Lab {
         }
     }
 
+    fn can_pull(&self) -> bool {
+        true
+    }
+
     fn save_state(&self, out: &mut Out) {
         out.inv(&self.input);
         match self.working {

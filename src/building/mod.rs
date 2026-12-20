@@ -63,6 +63,17 @@ pub trait Building {
         Inventory::default()
     }
 
+    /// Consommateurs (machines, labos) : aspirent activement dans les convoyeurs voisins.
+    fn can_pull(&self) -> bool {
+        false
+    }
+    /// Items qu'on peut aspirer de ce bâtiment par un voisin qui lui fait face (`toward`).
+    fn pullable(&self, _toward: Dir) -> Vec<Item> {
+        Vec::new()
+    }
+    /// Retire un item aspiré (appelé après une insertion réussie chez le voisin).
+    fn take_item(&mut self, _item: Item) {}
+
     /// Sauvegarde : écrit l'état propre au bâtiment (après x, y, type, direction).
     fn save_state(&self, _out: &mut Out) {}
     /// Chargement : relit exactement ce que `save_state` a écrit.
