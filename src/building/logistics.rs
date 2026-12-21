@@ -3,6 +3,7 @@
 use super::{Action, Building, BuildingKind, FilterPick, Inspect};
 use crate::direction::Dir;
 use crate::gfx;
+use crate::iso::Tile;
 use crate::item::{Inventory, Item};
 use crate::research::Rules;
 use crate::save::{Out, Tokens};
@@ -93,17 +94,16 @@ impl Building for Router {
         inv
     }
 
-    fn draw(&self, rect: Rect, _time: f32) {
-        gfx::fill(rect, Color::new(0.10, 0.10, 0.12, 1.0));
-        gfx::bevel(gfx::inset(rect, 0.06), Color::new(0.34, 0.26, 0.42, 1.0));
-        let c = rect.center();
-        draw_circle(c.x, c.y, rect.w * 0.26, Color::new(0.10, 0.08, 0.14, 1.0));
-        draw_circle(c.x, c.y, rect.w * 0.20, Color::new(0.62, 0.45, 0.85, 1.0));
+    fn draw(&self, t: &Tile, _time: f32) {
+        t.block(0.06, 0.06, 0.94, 0.94, 0.0, 0.16, Color::new(0.34, 0.26, 0.42, 1.0));
+        t.disc(0.5, 0.5, 0.165, 0.27, Color::new(0.10, 0.08, 0.14, 1.0));
+        t.disc(0.5, 0.5, 0.17, 0.20, Color::new(0.62, 0.45, 0.85, 1.0));
+        t.ring(0.5, 0.5, 0.175, 0.20, 1.5, Color::new(1.0, 1.0, 1.0, 0.4));
         for dir in Dir::ALL {
-            gfx::output_marker(rect, dir, Color::new(1.0, 1.0, 1.0, 0.55));
+            t.marker(dir, 0.17, Color::new(1.0, 1.0, 1.0, 0.55));
         }
         if let Some((item, _)) = self.slot {
-            gfx::item_icon(item, c, rect.w * 0.26);
+            gfx::item_icon(item, t.pt(0.5, 0.5, 0.32), t.hw * 0.4);
         }
     }
 }
@@ -211,20 +211,17 @@ impl Building for Sorter {
         inv
     }
 
-    fn draw(&self, rect: Rect, _time: f32) {
-        gfx::fill(rect, Color::new(0.10, 0.10, 0.12, 1.0));
-        gfx::bevel(gfx::inset(rect, 0.06), Color::new(0.24, 0.38, 0.36, 1.0));
+    fn draw(&self, t: &Tile, _time: f32) {
+        t.block(0.06, 0.06, 0.94, 0.94, 0.0, 0.16, Color::new(0.24, 0.38, 0.36, 1.0));
         // Flèche vers l'avant
-        let lp = |u: f32, v: f32| gfx::local_point(rect, self.dir, u, v);
-        let (a, b) = (lp(0.15, 0.0), lp(0.7, 0.0));
-        draw_line(a.x, a.y, b.x, b.y, rect.w * 0.08, Color::new(1.0, 1.0, 1.0, 0.7));
-        gfx::output_marker(rect, self.dir, Color::new(1.0, 1.0, 1.0, 0.9));
+        let (a, b) = (t.dir_pt(self.dir, 0.12, 0.0, 0.17), t.dir_pt(self.dir, 0.72, 0.0, 0.17));
+        draw_line(a.x, a.y, b.x, b.y, t.hw * 0.08, Color::new(1.0, 1.0, 1.0, 0.7));
+        t.marker(self.dir, 0.17, Color::new(1.0, 1.0, 1.0, 0.9));
         // Pastille du filtre
-        let c = rect.center();
-        draw_circle(c.x, c.y, rect.w * 0.2, Color::new(0.05, 0.08, 0.08, 1.0));
+        t.disc(0.5, 0.5, 0.18, 0.2, Color::new(0.05, 0.08, 0.08, 1.0));
         match self.filter {
-            Some(item) => gfx::item_icon(item, c, rect.w * 0.26),
-            None => draw_circle(c.x, c.y, rect.w * 0.07, Color::new(0.6, 0.6, 0.6, 1.0)),
+            Some(item) => gfx::item_icon(item, t.pt(0.5, 0.5, 0.3), t.hw * 0.42),
+            None => t.disc(0.5, 0.5, 0.19, 0.07, Color::new(0.6, 0.6, 0.6, 1.0)),
         }
     }
 }
@@ -311,22 +308,20 @@ impl Building for Junction {
         inv
     }
 
-    fn draw(&self, rect: Rect, _time: f32) {
-        gfx::fill(rect, Color::new(0.10, 0.10, 0.12, 1.0));
-        gfx::bevel(gfx::inset(rect, 0.06), Color::new(0.30, 0.31, 0.34, 1.0));
-        let strip = Color::new(0.18, 0.19, 0.21, 1.0);
-        let c = rect.center();
-        draw_rectangle(rect.x + rect.w * 0.06, c.y - rect.h * 0.16, rect.w * 0.88, rect.h * 0.32, strip);
-        draw_rectangle(c.x - rect.w * 0.16, rect.y + rect.h * 0.06, rect.w * 0.32, rect.h * 0.88, strip);
+    fn draw(&self, t: &Tile, _time: f32) {
+        t.block(0.06, 0.06, 0.94, 0.94, 0.0, 0.16, Color::new(0.30, 0.31, 0.34, 1.0));
+        let strip = Color::new(0.16, 0.17, 0.19, 1.0);
+        t.quad(0.10, 0.34, 0.90, 0.66, 0.165, strip);
+        t.quad(0.34, 0.10, 0.66, 0.90, 0.168, strip);
         for dir in Dir::ALL {
-            let tip = gfx::local_point(rect, dir, 0.9, 0.0);
-            let a = gfx::local_point(rect, dir, 0.72, -0.1);
-            let b = gfx::local_point(rect, dir, 0.72, 0.1);
-            draw_triangle(tip, a, b, Color::new(1.0, 0.85, 0.3, 0.7));
+            let tip = t.dir_pt(dir, 0.92, 0.0, 0.17);
+            let a = t.dir_pt(dir, 0.72, -0.1, 0.17);
+            let b = t.dir_pt(dir, 0.72, 0.1, 0.17);
+            draw_triangle(tip, a, b, Color::new(1.0, 0.85, 0.3, 0.75));
         }
         for (i, slot) in self.slots.iter().enumerate() {
             if let Some(item) = slot {
-                gfx::item_icon(*item, gfx::local_point(rect, Dir::ALL[i], 0.68, 0.0), rect.w * 0.22);
+                gfx::item_icon(*item, t.dir_pt(Dir::ALL[i], 0.68, 0.0, 0.28), t.hw * 0.36);
             }
         }
     }

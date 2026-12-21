@@ -8,6 +8,7 @@ mod craftbook;
 mod direction;
 mod game;
 mod gfx;
+mod iso;
 mod item;
 mod persist;
 mod player;

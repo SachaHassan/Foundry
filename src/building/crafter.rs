@@ -2,6 +2,7 @@ use super::{Action, Building, BuildingKind, Inspect, RecipePick};
 use crate::config::{CRAFTER_INPUT_CAP, CRAFTER_OUTPUT_CAP};
 use crate::direction::Dir;
 use crate::gfx;
+use crate::iso::Tile;
 use crate::item::{Inventory, Item};
 use crate::recipes::{self, RecipeId};
 use crate::research::Rules;
@@ -281,49 +282,64 @@ impl Building for Crafter {
         inv
     }
 
-    fn draw(&self, rect: Rect, time: f32) {
-        let (body, accent) = match self.kind {
-            BuildingKind::Furnace => (Color::new(0.45, 0.31, 0.27, 1.0), Color::new(1.0, 0.45, 0.10, 1.0)),
-            BuildingKind::SteelFurnace => (Color::new(0.34, 0.38, 0.47, 1.0), Color::new(0.40, 0.75, 1.0, 1.0)),
-            _ => (Color::new(0.28, 0.33, 0.42, 1.0), Color::new(0.40, 0.90, 0.60, 1.0)),
-        };
+    fn draw(&self, t: &Tile, time: f32) {
         let working = self.active.is_some();
-        gfx::fill(rect, Color::new(0.08, 0.08, 0.10, 1.0));
-        gfx::bevel(gfx::inset(rect, 0.06), body);
+        let flicker = if working { 0.75 + 0.25 * (time * 9.0).sin() } else { 0.12 };
 
         match self.kind {
             BuildingKind::Furnace | BuildingKind::SteelFurnace => {
-                let door = gfx::inset(rect, 0.27);
-                let flicker = if working { 0.75 + 0.25 * (time * 9.0).sin() } else { 0.15 };
-                gfx::fill(gfx::inset(rect, 0.24), Color::new(0.05, 0.05, 0.06, 1.0));
-                gfx::fill(door, Color::new(accent.r * flicker, accent.g * flicker, accent.b * flicker, 1.0));
+                let steel = self.kind == BuildingKind::SteelFurnace;
+                let (body, glow) = if steel {
+                    (Color::new(0.34, 0.38, 0.47, 1.0), (0.40, 0.75, 1.0))
+                } else {
+                    (Color::new(0.45, 0.31, 0.27, 1.0), (1.0, 0.45, 0.10))
+                };
+                let height = if steel { 0.62 } else { 0.55 };
+                t.block(0.08, 0.08, 0.92, 0.92, 0.0, height, body);
+                // Joints de briques sur la face avant
+                for z in [0.14_f32, 0.28, 0.42] {
+                    t.line((0.08, 0.92, z), (0.92, 0.92, z), 1.0, Color::new(0.0, 0.0, 0.0, 0.25));
+                }
+                // Porte de foyer : lueur
+                t.face_v(0.92, 0.28, 0.72, 0.07, 0.33, Color::new(0.05, 0.05, 0.06, 1.0));
+                t.face_v(0.92, 0.32, 0.68, 0.10, 0.30, Color::new(glow.0 * flicker, glow.1 * flicker, glow.2 * flicker, 1.0));
+                // Cheminée
+                t.block(0.62, 0.14, 0.82, 0.34, height, height + 0.34, gfx::darken(body, 0.25));
+                t.disc(0.72, 0.24, height + 0.345, 0.06, Color::new(0.05, 0.05, 0.05, 1.0));
                 if working {
-                    // Fumée : bouffées qui montent et s'estompent.
-                    let phase = (rect.x * 0.013 + rect.y * 0.017).fract();
+                    let top = t.pt(0.72, 0.24, height + 0.36);
                     for k in 0..3 {
-                        let t = (time * 0.6 + k as f32 / 3.0 + phase).fract();
-                        let x = rect.x + rect.w * (0.5 + 0.14 * (t * 6.0 + k as f32).sin());
-                        let y = rect.y - rect.h * 0.05 - rect.h * 0.6 * t;
-                        draw_circle(x, y, rect.w * (0.06 + 0.12 * t), Color::new(0.85, 0.85, 0.85, 0.35 * (1.0 - t)));
+                        let ph = (time * 0.6 + k as f32 / 3.0 + t.origin.x * 0.013).fract();
+                        let x = top.x + (ph * 6.0 + k as f32).sin() * t.hw * 0.08;
+                        let y = top.y - ph * t.hw * 0.9;
+                        draw_circle(x, y, t.hw * (0.06 + 0.12 * ph), Color::new(0.85, 0.85, 0.85, 0.4 * (1.0 - ph)));
                     }
                 }
+                t.marker(self.dir, height, Color::new(1.0, 1.0, 1.0, 0.85));
             }
             _ => {
-                let screen = gfx::inset(rect, 0.2);
-                gfx::fill(screen, Color::new(0.06, 0.09, 0.12, 1.0));
+                t.block(0.06, 0.06, 0.94, 0.94, 0.0, 0.45, Color::new(0.28, 0.33, 0.42, 1.0));
+                t.quad(0.18, 0.18, 0.82, 0.82, 0.452, Color::new(0.06, 0.09, 0.14, 1.0));
                 if let Some(id) = self.selected {
-                    gfx::item_icon(id.data().output, rect.center(), rect.w * 0.36);
+                    gfx::item_icon(id.data().output, t.pt(0.5, 0.5, 0.5), t.hw * 0.5);
                 }
-                if working {
-                    let a = 0.5 + 0.5 * (time * 6.0).sin();
-                    draw_rectangle_lines(screen.x, screen.y, screen.w, screen.h, 2.0, Color::new(accent.r, accent.g, accent.b, a));
-                }
+                // Bras articulé
+                let a = if working { time * 2.2 } else { 0.7 };
+                let elbow = (0.5 + a.cos() * 0.2, 0.5 + a.sin() * 0.2, 0.78);
+                let hand = (0.5 + (a + 1.0).cos() * 0.32, 0.5 + (a + 1.0).sin() * 0.32, 0.55);
+                let metal = Color::new(0.75, 0.78, 0.85, 1.0);
+                t.line((0.5, 0.5, 0.45), elbow, t.hw * 0.08, metal);
+                t.line(elbow, hand, t.hw * 0.06, metal);
+                t.disc(0.5, 0.5, 0.46, 0.06, Color::new(0.2, 0.22, 0.28, 1.0));
+                // Voyant d'état
+                let lamp = if working { Color::new(0.3, 1.0, 0.5, 1.0) } else { Color::new(1.0, 0.7, 0.2, 1.0) };
+                t.disc(0.86, 0.86, 0.46, 0.04, lamp);
+                t.marker(self.dir, 0.45, Color::new(1.0, 1.0, 1.0, 0.85));
             }
         }
 
         if let Some(active) = &self.active {
-            gfx::progress_bar(rect, active.elapsed / active.recipe.data().time, Color::new(1.0, 1.0, 1.0, 0.9));
+            t.bar(active.elapsed / active.recipe.data().time, Color::new(1.0, 1.0, 1.0, 0.9));
         }
-        gfx::output_marker(rect, self.dir, Color::new(1.0, 1.0, 1.0, 0.85));
     }
 }

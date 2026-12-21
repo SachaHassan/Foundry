@@ -50,7 +50,7 @@ impl App {
             settings,
             audio,
             backdrop: World::generate(MAP_WIDTH, MAP_HEIGHT, MAP_SEED),
-            backdrop_view: Viewport::new(center, 52.0),
+            backdrop_view: Viewport::new(center, 40.0),
             has_save: save.is_some(),
             save_playtime: save.as_deref().and_then(persist::peek_playtime),
             message: None,
@@ -164,7 +164,7 @@ impl App {
         let drift = vec2((time * 0.05).sin() * 18.0, (time * 0.04).cos() * 12.0);
         self.backdrop_view.set_center(spawn + drift);
         clear_background(Color::new(0.05, 0.06, 0.07, 1.0));
-        render::draw_world(&self.backdrop, &self.backdrop_view, time);
+        render::draw_world(&self.backdrop, &self.backdrop_view, time, None);
     }
 
     fn draw_message(&self) {

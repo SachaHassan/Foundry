@@ -1,17 +1,10 @@
-//! Utilitaires de dessin partagés par le monde, les bâtiments et l'interface.
+//! Utilitaires de dessin 2D à plat (interface, icônes d'items).
 
-use crate::direction::Dir;
+use crate::building::Building;
+use crate::iso::Tile;
 use crate::item::Item;
 use macroquad::prelude::*;
 use std::f32::consts::PI;
-
-/// Point en coordonnées locales à une tuile orientée.
-/// `u` : 0 (arrière) -> 1 (avant, côté sortie). `v` : -0.5..0.5 en travers.
-pub fn local_point(rect: Rect, dir: Dir, u: f32, v: f32) -> Vec2 {
-    let forward = dir.vec();
-    let right = vec2(-forward.y, forward.x);
-    rect.center() + forward * ((u - 0.5) * rect.w) + right * (v * rect.w)
-}
 
 pub fn fill(rect: Rect, color: Color) {
     draw_rectangle(rect.x, rect.y, rect.w, rect.h, color);
@@ -35,43 +28,13 @@ pub fn darken(c: Color, k: f32) -> Color {
     Color::new(c.r * (1.0 - k), c.g * (1.0 - k), c.b * (1.0 - k), c.a)
 }
 
-/// Ombre portée sous un bâtiment.
-pub fn shadow(rect: Rect) {
-    draw_rectangle(
-        rect.x + rect.w * 0.07,
-        rect.y + rect.h * 0.11,
-        rect.w,
-        rect.h,
-        Color::new(0.0, 0.0, 0.0, 0.28),
-    );
+/// Dessine un bâtiment en miniature isométrique dans une zone d'interface.
+pub fn draw_preview(building: &dyn Building, area: Rect, time: f32) {
+    let tile = Tile::preview(area);
+    building.draw(&tile, time);
 }
 
-/// Rectangle avec liseré clair en haut/gauche et sombre en bas/droite.
-pub fn bevel(rect: Rect, base: Color) {
-    fill(rect, base);
-    let t = (rect.w * 0.05).max(1.0);
-    draw_rectangle(rect.x, rect.y, rect.w, t, lighten(base, 0.25));
-    draw_rectangle(rect.x, rect.y, t, rect.h, lighten(base, 0.15));
-    draw_rectangle(rect.x, rect.y + rect.h - t, rect.w, t, darken(base, 0.35));
-    draw_rectangle(rect.x + rect.w - t, rect.y, t, rect.h, darken(base, 0.25));
-}
-
-/// Petit triangle indiquant la face de sortie.
-pub fn output_marker(rect: Rect, dir: Dir, color: Color) {
-    let tip = local_point(rect, dir, 1.0, 0.0);
-    let a = local_point(rect, dir, 0.82, -0.14);
-    let b = local_point(rect, dir, 0.82, 0.14);
-    draw_triangle(tip, a, b, color);
-}
-
-pub fn progress_bar(rect: Rect, t: f32, color: Color) {
-    let (x, y) = (rect.x + rect.w * 0.12, rect.y + rect.h * 0.82);
-    let (w, h) = (rect.w * 0.76, rect.h * 0.08);
-    draw_rectangle(x, y, w, h, Color::new(0.0, 0.0, 0.0, 0.55));
-    draw_rectangle(x, y, w * t.clamp(0.0, 1.0), h, color);
-}
-
-/// Icône d'un item centrée sur `c`, de largeur `size` (utilisée partout : convoyeurs, UI, sol).
+/// Icône d'un item centrée sur `c`, de largeur `size` (convoyeurs, interface, minerais au sol).
 pub fn item_icon(item: Item, c: Vec2, size: f32) {
     let col = item.color();
     let outline = Color::new(0.0, 0.0, 0.0, 0.65);

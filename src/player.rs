@@ -1,6 +1,7 @@
 //! Le joueur : déplacement, inventaire, minage manuel.
 
 use crate::config::{HAND_MINE_TIME, PLAYER_SPEED};
+use crate::iso;
 use crate::item::{Inventory, Item};
 use crate::research::Rules;
 use crate::save::{Out, Tokens};
@@ -116,32 +117,37 @@ impl Player {
     }
 
     pub fn draw(&self, view: &Viewport, time: f32) {
-        let z = view.zoom();
-        let c = view.world_to_screen(self.pos);
+        let s = view.zoom();
+        let ground = view.world_to_screen(self.pos);
 
         // Faisceau de minage + jauge sur la tuile visée
         if let Some(m) = &self.mining {
-            let target = view.world_to_screen(vec2(m.tile.0 as f32 + 0.5, m.tile.1 as f32 + 0.5));
+            let target = view.world_to_screen(vec2(m.tile.0 as f32 + 0.5, m.tile.1 as f32 + 0.5)) - vec2(0.0, s * 0.1);
+            let hand = ground - vec2(0.0, s * 0.45);
             let flicker = 0.6 + 0.4 * (time * 30.0).sin();
-            draw_line(c.x, c.y - z * 0.1, target.x, target.y, 2.5, Color::new(1.0, 0.8, 0.3, 0.7 * flicker));
-            draw_circle(target.x, target.y, z * 0.12 * flicker, Color::new(1.0, 0.9, 0.5, 0.8));
+            draw_line(hand.x, hand.y, target.x, target.y, 2.5, Color::new(1.0, 0.8, 0.3, 0.7 * flicker));
+            draw_circle(target.x, target.y, s * 0.12 * flicker, Color::new(1.0, 0.9, 0.5, 0.8));
             let t = m.progress / HAND_MINE_TIME;
-            let (bx, by, bw) = (target.x - z * 0.4, target.y + z * 0.38, z * 0.8);
+            let (bx, by, bw) = (target.x - s * 0.4, target.y + s * 0.3, s * 0.8);
             draw_rectangle(bx, by, bw, 5.0, Color::new(0.0, 0.0, 0.0, 0.6));
             draw_rectangle(bx, by, bw * t.clamp(0.0, 1.0), 5.0, Color::new(1.0, 0.85, 0.3, 1.0));
         }
 
-        let bob = self.walk_phase.sin().abs() * z * 0.04;
-        draw_circle(c.x, c.y + z * 0.22, z * 0.26, Color::new(0.0, 0.0, 0.0, 0.30)); // ombre
+        // Ombre au sol puis personnage légèrement surélevé
+        let bob = self.walk_phase.sin().abs() * s * 0.04;
+        iso::ellipse(ground, s * 0.30, s * 0.15, Color::new(0.0, 0.0, 0.0, 0.30));
+        let c = ground - vec2(0.0, s * 0.30 + bob);
         let outline = Color::new(0.1, 0.05, 0.0, 1.0);
-        draw_circle(c.x, c.y - bob, z * 0.27, outline);
-        draw_circle(c.x, c.y - bob, z * 0.23, Color::new(0.96, 0.55, 0.14, 1.0)); // combinaison
-        draw_circle(c.x - z * 0.07, c.y - bob - z * 0.08, z * 0.09, Color::new(1.0, 0.75, 0.40, 0.8));
-        // Tête, décalée dans le sens de la marche
-        let head = vec2(c.x + self.facing.x * z * 0.07, c.y - z * 0.20 - bob + self.facing.y * z * 0.04);
-        draw_circle(head.x, head.y, z * 0.14, outline);
-        draw_circle(head.x, head.y, z * 0.115, Color::new(0.93, 0.76, 0.60, 1.0));
-        draw_circle(head.x, head.y - z * 0.03, z * 0.12, Color::new(0.95, 0.85, 0.20, 1.0)); // casque
-        draw_rectangle(head.x - z * 0.13, head.y - z * 0.02, z * 0.26, z * 0.03, Color::new(0.95, 0.85, 0.20, 1.0));
+        draw_circle(c.x, c.y, s * 0.27, outline);
+        draw_circle(c.x, c.y, s * 0.23, Color::new(0.96, 0.55, 0.14, 1.0)); // combinaison
+        draw_circle(c.x - s * 0.07, c.y - s * 0.08, s * 0.09, Color::new(1.0, 0.75, 0.40, 0.8));
+
+        // Tête, décalée dans le sens de la marche (direction convertie en écran)
+        let f = vec2(self.facing.x - self.facing.y, (self.facing.x + self.facing.y) * 0.5);
+        let head = vec2(c.x + f.x * s * 0.07, c.y - s * 0.20 + f.y * s * 0.05);
+        draw_circle(head.x, head.y, s * 0.14, outline);
+        draw_circle(head.x, head.y, s * 0.115, Color::new(0.93, 0.76, 0.60, 1.0));
+        draw_circle(head.x, head.y - s * 0.03, s * 0.12, Color::new(0.95, 0.85, 0.20, 1.0)); // casque
+        draw_rectangle(head.x - s * 0.13, head.y - s * 0.02, s * 0.26, s * 0.03, Color::new(0.95, 0.85, 0.20, 1.0));
     }
 }

@@ -2,6 +2,7 @@ use super::{Action, Building, BuildingKind, Inspect};
 use crate::config::{LAB_INPUT_CAP, LAB_PACK_TIME};
 use crate::direction::Dir;
 use crate::gfx;
+use crate::iso::Tile;
 use crate::item::{Inventory, Item};
 use crate::research::Rules;
 use crate::save::{Out, Tokens};
@@ -126,28 +127,36 @@ impl Building for Lab {
         inv
     }
 
-    fn draw(&self, rect: Rect, time: f32) {
-        gfx::fill(rect, Color::new(0.08, 0.08, 0.10, 1.0));
-        gfx::bevel(gfx::inset(rect, 0.06), Color::new(0.30, 0.36, 0.46, 1.0));
-        let c = rect.center();
-        draw_circle(c.x, c.y, rect.w * 0.30, Color::new(0.05, 0.07, 0.10, 1.0));
+    fn draw(&self, t: &Tile, time: f32) {
+        t.block(0.08, 0.08, 0.92, 0.92, 0.0, 0.28, Color::new(0.30, 0.36, 0.46, 1.0));
+        t.disc(0.5, 0.5, 0.285, 0.36, Color::new(0.10, 0.12, 0.16, 1.0));
+
+        // Dôme de verre, qui s'illumine quand une analyse est en cours
+        let dome = t.pt(0.5, 0.5, 0.48);
+        crate::iso::ellipse(dome, t.hw * 0.40, t.hh * 0.95, Color::new(0.55, 0.75, 0.95, 0.55));
         match self.working {
             Some((item, _)) => {
                 let pulse = 0.6 + 0.4 * (time * 5.0).sin();
                 let col = item.color();
-                draw_circle(c.x, c.y, rect.w * 0.26 * pulse, Color::new(col.r, col.g, col.b, 0.9));
-                draw_circle_lines(c.x, c.y, rect.w * 0.30, 2.0, Color::new(1.0, 1.0, 1.0, 0.6));
+                crate::iso::ellipse(dome, t.hw * 0.26 * pulse, t.hh * 0.6 * pulse, Color::new(col.r, col.g, col.b, 0.95));
             }
-            None => draw_circle(c.x, c.y, rect.w * 0.12, Color::new(0.35, 0.45, 0.60, 1.0)),
+            None => crate::iso::ellipse(dome, t.hw * 0.10, t.hh * 0.25, Color::new(0.35, 0.45, 0.60, 1.0)),
         }
-        // Petites éprouvettes de packs en attente
+        draw_circle(dome.x - t.hw * 0.16, dome.y - t.hh * 0.45, t.hw * 0.05, Color::new(1.0, 1.0, 1.0, 0.7));
+
+        // Antenne clignotante
+        t.line((0.84, 0.16, 0.28), (0.84, 0.16, 0.8), t.hw * 0.04, Color::new(0.7, 0.7, 0.75, 1.0));
+        let blink = if (time * 2.0).fract() < 0.5 { 1.0 } else { 0.25 };
+        t.disc(0.84, 0.16, 0.82, 0.05, Color::new(1.0 * blink, 0.2 * blink, 0.2 * blink, 1.0));
+
+        // Packs en attente
         for (i, pack) in PACKS.iter().enumerate() {
             if self.input.get(*pack) > 0 {
-                gfx::item_icon(*pack, vec2(rect.x + rect.w * (0.28 + 0.44 * i as f32), rect.y + rect.h * 0.84), rect.w * 0.18);
+                gfx::item_icon(*pack, t.pt(0.28 + 0.44 * i as f32, 0.78, 0.30), t.hw * 0.3);
             }
         }
         if let Some((_, elapsed)) = self.working {
-            gfx::progress_bar(rect, elapsed / LAB_PACK_TIME, Color::new(1.0, 1.0, 1.0, 0.9));
+            t.bar(elapsed / LAB_PACK_TIME, Color::new(1.0, 1.0, 1.0, 0.9));
         }
     }
 }

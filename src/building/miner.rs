@@ -2,6 +2,7 @@ use super::{Building, BuildingKind, Inspect};
 use crate::config::MINER_PERIOD;
 use crate::direction::Dir;
 use crate::gfx;
+use crate::iso::Tile;
 use crate::item::Item;
 use crate::research::Rules;
 use crate::save::{Out, Tokens};
@@ -87,27 +88,29 @@ impl Building for Miner {
         self.active = t.flag();
     }
 
-    fn draw(&self, rect: Rect, time: f32) {
-        let dark = Color::new(0.08, 0.08, 0.10, 1.0);
-        gfx::fill(rect, dark);
-        gfx::bevel(gfx::inset(rect, 0.06), Color::new(0.44, 0.35, 0.26, 1.0));
+    fn draw(&self, t: &Tile, time: f32) {
+        let dark = Color::new(0.10, 0.10, 0.12, 1.0);
+        t.block(0.06, 0.06, 0.94, 0.94, 0.0, 0.22, Color::new(0.46, 0.36, 0.27, 1.0));
+        t.block(0.28, 0.28, 0.72, 0.72, 0.22, 0.62, Color::new(0.32, 0.34, 0.40, 1.0));
+        // Fenêtre colorée du minerai sur la face avant de la tour
+        t.face_v(0.72, 0.38, 0.62, 0.30, 0.46, self.ore.color());
 
-        let c = rect.center();
-        let r = rect.w * 0.30;
-        draw_circle(c.x, c.y, r, dark);
-        draw_circle(c.x, c.y, r * 0.82, self.ore.color());
-        let spin = if self.ready || !self.active { 0.0 } else { time * 5.0 };
+        // Tête de forage qui tourne
+        let spin = if self.ready || !self.active { 0.0 } else { time * 6.0 };
         for k in 0..4 {
             let a = spin + k as f32 * FRAC_PI_2;
-            draw_line(c.x, c.y, c.x + a.cos() * r * 0.82, c.y + a.sin() * r * 0.82, rect.w * 0.05, dark);
+            t.line((0.5, 0.5, 0.64), (0.5 + a.cos() * 0.2, 0.5 + a.sin() * 0.2, 0.64), t.hw * 0.07, dark);
         }
-        draw_circle(c.x, c.y, r * 0.18, Color::new(0.8, 0.8, 0.85, 1.0));
+        t.disc(0.5, 0.5, 0.65, 0.07, Color::new(0.85, 0.85, 0.9, 1.0));
 
-        let t = if self.ready { 1.0 } else { self.progress / MINER_PERIOD };
-        gfx::progress_bar(rect, t, Color::new(0.95, 0.95, 0.95, 0.9));
-        gfx::output_marker(rect, self.dir, Color::new(1.0, 1.0, 1.0, 0.85));
-        if !self.active {
-            gfx::fill(rect, Color::new(0.0, 0.0, 0.0, 0.5));
+        if self.ready {
+            gfx::item_icon(self.ore, t.pt(0.5, 0.5, 0.92), t.hw * 0.4);
         }
+        if self.active {
+            t.bar(if self.ready { 1.0 } else { self.progress / MINER_PERIOD }, Color::new(0.95, 0.95, 0.95, 0.9));
+        } else {
+            t.disc(0.5, 0.5, 0.67, 0.06, Color::new(1.0, 0.2, 0.2, 1.0)); // épuisée
+        }
+        t.marker(self.dir, 0.22, Color::new(1.0, 1.0, 1.0, 0.85));
     }
 }

@@ -101,7 +101,7 @@ pub fn draw_hotbar(view: &UiView, events: &mut Vec<UiEvent>) {
 
         let dir = if selected { view.dir } else { Dir::Right };
         if let Some(preview) = kind.create(dir, Some(Item::IronOre)) {
-            preview.draw(gfx::inset(r, 0.14), view.time);
+            gfx::draw_preview(preview.as_ref(), gfx::inset(r, 0.04), view.time);
         }
         if !view.player.contains_all(kind.cost()) {
             gfx::fill(r, Color::new(0.0, 0.0, 0.0, 0.5)); // trop cher pour l'instant

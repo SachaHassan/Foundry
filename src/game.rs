@@ -271,16 +271,18 @@ impl Game {
             self.player.stop_mining();
             return;
         }
-        let (x, y) = self.view.tile_at(mouse);
+        // Sol pour construire et miner ; volume des bâtiments pour les ouvrir ou les démonter.
+        let (gx, gy) = self.view.tile_at(mouse);
+        let (bx, by) = self.pick_building(mouse);
         let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
 
         if is_mouse_button_down(MouseButton::Right) {
-            self.try_remove(x, y);
+            self.try_remove(bx, by);
         }
 
-        let has_building = self.world.building(x, y).is_some();
+        let has_building = self.world.building(bx, by).is_some();
         if is_mouse_button_pressed(MouseButton::Left) && has_building && (self.selected.is_none() || shift) {
-            self.inspected = Some((x, y));
+            self.inspected = Some((bx, by));
             self.sfx.push(Sfx::Open);
             self.player.stop_mining();
             return;
@@ -290,12 +292,12 @@ impl Game {
             Some(kind) => {
                 self.player.stop_mining();
                 if is_mouse_button_down(MouseButton::Left) && !shift {
-                    self.try_place(kind, x, y);
+                    self.try_place(kind, gx, gy);
                 }
             }
             None => {
                 if is_mouse_button_down(MouseButton::Left) {
-                    if self.player.mine((x, y), dt, &mut self.world, self.research.rules()) {
+                    if self.player.mine((gx, gy), dt, &mut self.world, self.research.rules()) {
                         self.sfx.push(Sfx::Mine);
                     }
                 } else {
@@ -303,6 +305,19 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// Tuile visée en privilégiant les bâtiments : en isométrique ils dépassent vers le haut
+    /// de l'écran, donc on teste d'abord les tuiles situées devant la tuile du sol.
+    fn pick_building(&self, mouse: Vec2) -> (i32, i32) {
+        let (x, y) = self.view.tile_at(mouse);
+        for (dx, dy) in [(1, 1), (1, 0), (0, 1)] {
+            let (tx, ty) = (x + dx, y + dy);
+            if self.world.building(tx, ty).is_some() && self.view.hits_tile(tx, ty, 0.3, mouse) {
+                return (tx, ty);
+            }
+        }
+        (x, y)
     }
 
     fn try_place(&mut self, kind: BuildingKind, x: i32, y: i32) {
@@ -474,12 +489,13 @@ impl Game {
     /// Monde + joueur. `interactive` ajoute l'aperçu de construction sous le curseur.
     pub fn draw_scene(&self, time: f32, interactive: bool) {
         clear_background(Color::new(0.05, 0.06, 0.07, 1.0));
-        render::draw_world(&self.world, &self.view, time);
+        let player = || self.player.draw(&self.view, time);
+        let actor: &dyn Fn() = &player;
+        render::draw_world(&self.world, &self.view, time, Some((self.player.pos(), actor)));
         if interactive {
             let mouse: Vec2 = mouse_position().into();
             self.draw_ghost(mouse, time);
         }
-        self.player.draw(&self.view, time);
     }
 
     /// Interface par-dessus la scène ; applique les événements qu'elle produit.
@@ -513,10 +529,11 @@ impl Game {
     }
 
     fn hover_text(&self, mouse: Vec2) -> Option<String> {
-        let (x, y) = self.view.tile_at(mouse);
-        if let Some(building) = self.world.building(x, y) {
+        let (bx, by) = self.pick_building(mouse);
+        if let Some(building) = self.world.building(bx, by) {
             return Some(building.kind().label().to_string());
         }
+        let (x, y) = self.view.tile_at(mouse);
         match self.world.terrain().get(x, y)? {
             Ground::Ore(item) => Some(format!("{} : {} restants", item.label(), self.world.terrain().amount(x, y))),
             Ground::Water => Some("Eau".to_string()),
@@ -533,26 +550,37 @@ impl Game {
         let Some(ground) = self.world.terrain().get(x, y) else {
             return;
         };
-        let rect = self.view.tile_rect(x, y);
+        let tile = self.view.tile(x, y);
         let rules = self.research.rules();
         let existing = self.world.building(x, y).is_some();
 
         let Some(kind) = self.selected else {
-            if existing || ground.ore().is_some() {
-                draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, 2.0, Color::new(1.0, 1.0, 1.0, 0.5));
+            let (bx, by) = self.pick_building(mouse);
+            let target = if self.world.building(bx, by).is_some() {
+                Some((bx, by))
+            } else if ground.ore().is_some() {
+                Some((x, y))
+            } else {
+                None
+            };
+            if let Some((tx, ty)) = target {
+                self.view.tile(tx, ty).outline(2.0, Color::new(1.0, 1.0, 1.0, 0.6));
             }
             return;
         };
 
-        // Cercle de portée autour du joueur
-        let pc = self.view.world_to_screen(self.player.pos());
-        draw_circle_lines(pc.x, pc.y, rules.reach * self.view.zoom(), 1.5, Color::new(1.0, 1.0, 1.0, 0.15));
-
-        if !existing {
-            if let Some(ghost) = kind.create(self.dir, ground.ore()) {
-                ghost.draw(rect, time);
+        // Portée du joueur : un cercle au sol, projeté en isométrique (donc une ellipse).
+        let reach = rules.reach;
+        let mut prev: Option<Vec2> = None;
+        for i in 0..=64 {
+            let a = i as f32 / 64.0 * std::f32::consts::TAU;
+            let p = self.view.world_to_screen(self.player.pos() + vec2(a.cos(), a.sin()) * reach);
+            if let Some(q) = prev {
+                draw_line(q.x, q.y, p.x, p.y, 1.5, Color::new(1.0, 1.0, 1.0, 0.18));
             }
+            prev = Some(p);
         }
+
         let placeable = self.world.can_place(kind, self.dir, x, y) && self.player.can_reach(x, y, rules);
         let affordable = existing || self.player.inventory.contains_all(kind.cost());
         let color = if !placeable {
@@ -562,6 +590,12 @@ impl Game {
         } else {
             Color::new(0.3, 1.0, 0.4, 0.9)
         };
-        draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, 3.0, color);
+        tile.quad(0.0, 0.0, 1.0, 1.0, 0.0, Color::new(color.r, color.g, color.b, 0.28));
+        if !existing {
+            if let Some(ghost) = kind.create(self.dir, ground.ore()) {
+                ghost.draw(&tile, time);
+            }
+        }
+        tile.outline(3.0, color);
     }
 }

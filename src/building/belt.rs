@@ -2,6 +2,7 @@ use super::{Building, BuildingKind};
 use crate::config::{BELT_PULL_MIN, BELT_SPACING, BELT_SPEED, FAST_BELT_SPEED};
 use crate::direction::Dir;
 use crate::gfx;
+use crate::iso::Tile;
 use crate::item::{Inventory, Item};
 use crate::research::Rules;
 use crate::save::{Out, Tokens};
@@ -128,37 +129,42 @@ impl Building for Belt {
         inv
     }
 
-    fn draw(&self, rect: Rect, time: f32) {
+    fn draw(&self, t: &Tile, time: f32) {
         let fast = self.kind == BuildingKind::FastBelt;
-        let lp = |u: f32, v: f32| gfx::local_point(rect, self.dir, u, v);
+        let dir = self.dir;
+        let lp = |a: f32, b: f32, z: f32| t.dir_pt(dir, a, b, z);
 
         let base = if fast { Color::new(0.13, 0.17, 0.28, 1.0) } else { Color::new(0.17, 0.18, 0.20, 1.0) };
-        gfx::fill(rect, base);
+        t.quad(0.0, 0.0, 1.0, 1.0, 0.0, base);
 
-        // Rails latéraux
-        let rail = if fast { Color::new(0.35, 0.50, 0.75, 1.0) } else { Color::new(0.35, 0.36, 0.40, 1.0) };
-        for side in [-0.38_f32, 0.38] {
-            let (a, b) = (lp(0.0, side), lp(1.0, side));
-            draw_line(a.x, a.y, b.x, b.y, rect.w * 0.06, rail);
+        // Rails latéraux surélevés
+        let rail = if fast { Color::new(0.35, 0.50, 0.75, 1.0) } else { Color::new(0.38, 0.39, 0.43, 1.0) };
+        let along_u = matches!(dir, Dir::Right | Dir::Left);
+        for (a, b) in [(0.0_f32, 0.10_f32), (0.90, 1.0)] {
+            if along_u {
+                t.block(0.0, a, 1.0, b, 0.0, 0.07, rail);
+            } else {
+                t.block(a, 0.0, b, 1.0, 0.0, 0.07, rail);
+            }
         }
 
         // Chevrons animés qui défilent à la vitesse du convoyeur
         let chevron = if fast { (0.45, 0.85, 1.0) } else { (1.0, 0.85, 0.30) };
-        let thickness = rect.w * 0.05;
+        let thickness = t.hw * 0.07;
         let phase = (time * self.speed) % 0.5;
         for k in 0..2 {
             let u = phase + k as f32 * 0.5;
-            let color = Color::new(chevron.0, chevron.1, chevron.2, (PI * u).sin() * 0.4);
-            let tip = lp(u + 0.08, 0.0);
+            let color = Color::new(chevron.0, chevron.1, chevron.2, (PI * u).sin() * 0.45);
+            let tip = lp(u + 0.08, 0.0, 0.01);
             for side in [-0.22_f32, 0.22] {
-                let wing = lp(u - 0.08, side);
+                let wing = lp(u - 0.08, side, 0.01);
                 draw_line(wing.x, wing.y, tip.x, tip.y, thickness, color);
             }
         }
 
         // Items transportés
         for it in &self.items {
-            gfx::item_icon(it.item, lp(0.12 + 0.76 * it.pos, 0.0), rect.w * 0.30);
+            gfx::item_icon(it.item, lp(0.12 + 0.76 * it.pos, 0.0, 0.14), t.hw * 0.42);
         }
     }
 }

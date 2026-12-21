@@ -1,6 +1,6 @@
 # Foundry
 
-Jeu d'usine façon Factorio, en Rust + [macroquad](https://macroquad.rs).
+Jeu d'usine façon Factorio, en Rust + [macroquad](https://macroquad.rs), rendu **2D isométrique**.
 
     cargo run --release
 
@@ -81,3 +81,13 @@ Il décrit aussi chaque bâtiment (coût, usage). Toute la logique est dans `cra
 - Format de sauvegarde texte, une ligne par élément (`save.rs`). Chaque bâtiment écrit/relit lui-même son état
   (`save_state` / `load_state`) ; le terrain n'enregistre que ce qui a changé par rapport à la graine.
 - Nouvelle partie = graine aléatoire (carte différente à chaque fois). Sauvegarde automatique à la sortie vers le menu principal.
+
+
+## Rendu isométrique
+
+- `iso.rs` : projection 2:1 et primitives (`Tile::block`, `disc`, `face_v`, `marker`...). Les bâtiments se dessinent
+  uniquement avec ces primitives en coordonnées locales (u, v, hauteur) : ils ignorent la caméra et le zoom.
+- `viewport.rs` : caméra (projection et projection inverse pour la souris, tuiles visibles, test de clic sur volume).
+- `render.rs` : le monde en 4 passes pour la profondeur : eau (en contrebas) -> terre (falaises, sable, herbe, fleurs)
+  -> ombres -> objets triés du fond vers l'avant, le joueur étant dessiné à son rang de profondeur.
+- Le curseur vise le sol pour construire/miner, et le volume du bâtiment pour l'ouvrir ou le démonter.

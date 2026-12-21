@@ -19,7 +19,7 @@ use chest::Chest;
 use crafter::Crafter;
 use lab::Lab;
 use logistics::{Junction, Router, Sorter};
-use macroquad::prelude::Rect;
+use crate::iso::Tile;
 use miner::Miner;
 
 /// Comportement commun à tous les bâtiments (1 bâtiment = 1 tuile).
@@ -79,7 +79,8 @@ pub trait Building {
     /// Chargement : relit exactement ce que `save_state` a écrit.
     fn load_state(&mut self, _t: &mut Tokens<'_>) {}
 
-    fn draw(&self, rect: Rect, time: f32);
+    /// Dessin isométrique : uniquement via les primitives de `Tile` (aucune notion de caméra).
+    fn draw(&self, t: &Tile, time: f32);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

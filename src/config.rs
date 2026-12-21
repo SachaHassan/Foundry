@@ -30,6 +30,6 @@ pub const BASE_REACH: f32 = 7.0; // tuiles
 pub const BASE_BACKPACK: u32 = 100; // par type d'objet
 pub const HAND_MINE_TIME: f32 = 0.9; // secondes par unité
 
-pub const DEFAULT_ZOOM: f32 = 46.0; // pixels par tuile
-pub const MIN_ZOOM: f32 = 18.0;
-pub const MAX_ZOOM: f32 = 110.0;
+pub const DEFAULT_ZOOM: f32 = 38.0; // la demi-largeur d'un losange vaut 0.8 x zoom (pixels)
+pub const MIN_ZOOM: f32 = 14.0;
+pub const MAX_ZOOM: f32 = 90.0;

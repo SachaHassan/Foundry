@@ -63,7 +63,7 @@ pub fn book(state: &UiState, view: &UiView, events: &mut Vec<UiEvent>) {
                 let click = widgets::row(row, true, kind == selected);
                 if known {
                     if let Some(preview) = kind.create(Dir::Right, Some(Item::IronOre)) {
-                        preview.draw(Rect::new(row.x + 4.0, row.y + 4.0, 26.0, 26.0), view.time);
+                        gfx::draw_preview(preview.as_ref(), Rect::new(row.x + 1.0, row.y + 1.0, 32.0, 32.0), view.time);
                     }
                     draw_text(kind.label(), row.x + 42.0, row.y + 23.0, 19.0, WHITE);
                 } else {
@@ -210,7 +210,7 @@ fn building_detail(kind: BuildingKind, view: &UiView, a: Rect) {
     let frame = Rect::new(x, y, 64.0, 64.0);
     gfx::fill(frame, Color::new(0.0, 0.0, 0.0, 0.4));
     if let Some(preview) = kind.create(Dir::Right, Some(Item::IronOre)) {
-        preview.draw(gfx::inset(frame, 0.1), view.time);
+        gfx::draw_preview(preview.as_ref(), frame, view.time);
     }
     draw_text(kind.label(), x + 80.0, y + 28.0, 32.0, WHITE);
     if kind.rotatable() {
