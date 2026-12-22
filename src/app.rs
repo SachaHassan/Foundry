@@ -164,7 +164,7 @@ impl App {
         let drift = vec2((time * 0.05).sin() * 18.0, (time * 0.04).cos() * 12.0);
         self.backdrop_view.set_center(spawn + drift);
         clear_background(Color::new(0.05, 0.06, 0.07, 1.0));
-        render::draw_world(&self.backdrop, &self.backdrop_view, time, None);
+        render::draw_world(&self.backdrop, &self.backdrop_view, time, 0.0, None);
     }
 
     fn draw_message(&self) {

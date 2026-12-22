@@ -36,6 +36,9 @@ impl Terrain {
             (spawn + vec2(9.0, 4.0), Item::CopperOre),
             (spawn + vec2(-3.0, 9.0), Item::Stone),
             (spawn + vec2(4.0, -10.0), Item::Coal),
+            // Sable et pétrole sont plus loin : il faut explorer.
+            (spawn + vec2(13.0, -11.0), Item::Sand),
+            (spawn + vec2(-19.0, 13.0), Item::Oil),
         ];
 
         let mut cells = Vec::with_capacity(width * height);
@@ -124,11 +127,13 @@ fn classify(p: Vec2, spawn: Vec2, start_patches: &[(Vec2, Item)], seed: u32) -> 
             return (Ground::Ore(item), true);
         }
     }
-    const RANDOM_ORES: [(Item, f32); 4] = [
+    const RANDOM_ORES: [(Item, f32); 6] = [
         (Item::IronOre, 0.80),
         (Item::CopperOre, 0.80),
         (Item::Stone, 0.81),
         (Item::Coal, 0.82),
+        (Item::Sand, 0.82),
+        (Item::Oil, 0.86),
     ];
     for (k, &(item, threshold)) in RANDOM_ORES.iter().enumerate() {
         if value_noise(p.x / 6.0, p.y / 6.0, seed + 10 + k as u32) > threshold {

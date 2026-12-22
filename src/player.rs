@@ -39,12 +39,18 @@ impl Player {
         self.pos
     }
 
+    /// `input` est exprimé dans l'espace de l'écran (x vers la droite, y vers le bas).
+    /// On le convertit en direction du monde (projection isométrique 2:1 inverse) pour que
+    /// chaque touche déplace le joueur dans la direction visuelle correspondante :
+    /// Z = vers le haut de l'écran, S = vers le bas, Q = gauche, D = droite, et deux touches = diagonale.
+    /// La vitesse est constante à l'écran quelle que soit la direction.
     pub fn walk(&mut self, input: Vec2, dt: f32, world: &World, rules: &Rules) {
         if input == Vec2::ZERO {
             return;
         }
-        let dir = input.normalize();
-        self.facing = dir;
+        let screen = input.normalize();
+        let dir = vec2(screen.x * 0.5 + screen.y, screen.y - screen.x * 0.5);
+        self.facing = dir.normalize();
         let step = dir * PLAYER_SPEED * rules.player_speed * dt;
         // Axes séparés pour glisser le long des obstacles.
         let try_x = self.pos + vec2(step.x, 0.0);
@@ -77,7 +83,11 @@ impl Player {
     /// Mine à la main la tuile visée (appelé chaque frame tant que le bouton est maintenu).
     /// Renvoie vrai quand une unité vient d'être minée.
     pub fn mine(&mut self, tile: (i32, i32), dt: f32, world: &mut World, rules: &Rules) -> bool {
-        let ore = world.terrain().get(tile.0, tile.1).and_then(Ground::ore);
+        let ore = world
+            .terrain()
+            .get(tile.0, tile.1)
+            .and_then(Ground::ore)
+            .filter(|item| item.hand_minable());
         let ok = ore.is_some()
             && self.can_reach(tile.0, tile.1, rules)
             && world.building(tile.0, tile.1).is_none();

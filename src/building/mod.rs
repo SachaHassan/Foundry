@@ -5,8 +5,10 @@ mod chest;
 mod crafter;
 mod inspect;
 mod lab;
+mod launchpad;
 mod logistics;
 mod miner;
+mod power;
 
 pub use inspect::{Action, FilterPick, Inspect, RecipePick};
 
@@ -18,9 +20,11 @@ use belt::Belt;
 use chest::Chest;
 use crafter::Crafter;
 use lab::Lab;
+use launchpad::LaunchPad;
 use logistics::{Junction, Router, Sorter};
 use crate::iso::Tile;
 use miner::Miner;
+use power::{Accumulator, Generator, Lamp, PowerPole, SolarPanel};
 
 /// Comportement commun à tous les bâtiments (1 bâtiment = 1 tuile).
 pub trait Building {
@@ -74,6 +78,34 @@ pub trait Building {
     /// Retire un item aspiré (appelé après une insertion réussie chez le voisin).
     fn take_item(&mut self, _item: Item) {}
 
+    // --- Électricité (voir `world/power.rs` pour le calcul des réseaux) ---
+
+    /// Consommateur : puissance demandée en ce moment (kW).
+    fn power_demand(&self) -> f32 {
+        0.0
+    }
+    /// Producteur : puissance disponible en ce moment (kW).
+    fn power_capacity(&self, _rules: &Rules) -> f32 {
+        0.0
+    }
+    /// Consommateur : taux d'alimentation reçu (0 = rien, 1 = pleine puissance).
+    fn set_power(&mut self, _satisfaction: f32) {}
+    /// Producteur : part de sa capacité réellement utilisée (sert à consommer le combustible).
+    fn set_load(&mut self, _load: f32, _dt: f32) {}
+    /// Accumulateur : (énergie stockée, capacité) en kW·s.
+    fn energy(&self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+    fn add_energy(&mut self, _delta: f32) {}
+    /// Rayon lumineux en tuiles (visible la nuit).
+    fn light_radius(&self) -> f32 {
+        0.0
+    }
+    /// Pas de tir : la fusée est-elle partie ?
+    fn launched(&self) -> bool {
+        false
+    }
+
     /// Sauvegarde : écrit l'état propre au bâtiment (après x, y, type, direction).
     fn save_state(&self, _out: &mut Out) {}
     /// Chargement : relit exactement ce que `save_state` a écrit.
@@ -83,36 +115,129 @@ pub trait Building {
     fn draw(&self, t: &Tile, time: f32);
 }
 
+/// Rôle d'un bâtiment dans un réseau électrique.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerRole {
+    None,
+    Pole,
+    Consumer,
+    Producer,
+    Storage,
+}
+
+/// Onglets de la barre de construction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Category {
+    Logistics,
+    Production,
+    Power,
+    Facilities,
+}
+
+impl Category {
+    pub const ALL: [Category; 4] = [Category::Logistics, Category::Production, Category::Power, Category::Facilities];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Category::Logistics => "Logistique",
+            Category::Production => "Production",
+            Category::Power => "Énergie",
+            Category::Facilities => "Installations",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildingKind {
+    // Logistique
     Belt,
     FastBelt,
     Router,
     Sorter,
     Junction,
-    Miner,
-    Furnace,
-    SteelFurnace,
-    Assembler,
     Chest,
+    // Production
+    Miner,
+    ElectricMiner,
+    Furnace,
+    ElectricFurnace,
+    Assembler,
+    AdvancedAssembler,
+    Refinery,
+    // Énergie
+    PowerPole,
+    Generator,
+    SolarPanel,
+    Accumulator,
+    Lamp,
+    // Installations
     Lab,
+    LaunchPad,
 }
 
 impl BuildingKind {
-    pub const COUNT: usize = 11;
-    pub const ALL: [BuildingKind; 11] = [
+    pub const COUNT: usize = 20;
+    pub const ALL: [BuildingKind; 20] = [
         BuildingKind::Belt,
         BuildingKind::FastBelt,
         BuildingKind::Router,
         BuildingKind::Sorter,
         BuildingKind::Junction,
-        BuildingKind::Miner,
-        BuildingKind::Furnace,
-        BuildingKind::SteelFurnace,
-        BuildingKind::Assembler,
         BuildingKind::Chest,
+        BuildingKind::Miner,
+        BuildingKind::ElectricMiner,
+        BuildingKind::Furnace,
+        BuildingKind::ElectricFurnace,
+        BuildingKind::Assembler,
+        BuildingKind::AdvancedAssembler,
+        BuildingKind::Refinery,
+        BuildingKind::PowerPole,
+        BuildingKind::Generator,
+        BuildingKind::SolarPanel,
+        BuildingKind::Accumulator,
+        BuildingKind::Lamp,
         BuildingKind::Lab,
+        BuildingKind::LaunchPad,
     ];
+
+    pub fn category(self) -> Category {
+        match self {
+            BuildingKind::Belt
+            | BuildingKind::FastBelt
+            | BuildingKind::Router
+            | BuildingKind::Sorter
+            | BuildingKind::Junction
+            | BuildingKind::Chest => Category::Logistics,
+            BuildingKind::Miner
+            | BuildingKind::ElectricMiner
+            | BuildingKind::Furnace
+            | BuildingKind::ElectricFurnace
+            | BuildingKind::Assembler
+            | BuildingKind::AdvancedAssembler
+            | BuildingKind::Refinery => Category::Production,
+            BuildingKind::PowerPole
+            | BuildingKind::Generator
+            | BuildingKind::SolarPanel
+            | BuildingKind::Accumulator
+            | BuildingKind::Lamp => Category::Power,
+            BuildingKind::Lab | BuildingKind::LaunchPad => Category::Facilities,
+        }
+    }
+
+    pub fn power_role(self) -> PowerRole {
+        match self {
+            BuildingKind::PowerPole => PowerRole::Pole,
+            BuildingKind::Generator | BuildingKind::SolarPanel => PowerRole::Producer,
+            BuildingKind::Accumulator => PowerRole::Storage,
+            BuildingKind::ElectricMiner
+            | BuildingKind::ElectricFurnace
+            | BuildingKind::AdvancedAssembler
+            | BuildingKind::Refinery
+            | BuildingKind::Lamp
+            | BuildingKind::LaunchPad => PowerRole::Consumer,
+            _ => PowerRole::None,
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -121,12 +246,21 @@ impl BuildingKind {
             BuildingKind::Router => "Routeur",
             BuildingKind::Sorter => "Trieur",
             BuildingKind::Junction => "Pont",
-            BuildingKind::Miner => "Foreuse",
-            BuildingKind::Furnace => "Fonderie",
-            BuildingKind::SteelFurnace => "Fonderie d'acier",
-            BuildingKind::Assembler => "Assembleur",
             BuildingKind::Chest => "Coffre",
+            BuildingKind::Miner => "Foreuse",
+            BuildingKind::ElectricMiner => "Foreuse électrique",
+            BuildingKind::Furnace => "Fonderie",
+            BuildingKind::ElectricFurnace => "Fonderie électrique",
+            BuildingKind::Assembler => "Assembleur",
+            BuildingKind::AdvancedAssembler => "Assembleur avancé",
+            BuildingKind::Refinery => "Raffinerie",
+            BuildingKind::PowerPole => "Poteau électrique",
+            BuildingKind::Generator => "Générateur",
+            BuildingKind::SolarPanel => "Panneau solaire",
+            BuildingKind::Accumulator => "Accumulateur",
+            BuildingKind::Lamp => "Lampadaire",
             BuildingKind::Lab => "Laboratoire",
+            BuildingKind::LaunchPad => "Pas de tir",
         }
     }
 
@@ -137,12 +271,21 @@ impl BuildingKind {
             BuildingKind::Router => "Répartit les objets vers les 3 autres côtés, à tour de rôle.",
             BuildingKind::Sorter => "L'objet du filtre va tout droit, les autres partent sur les côtés.",
             BuildingKind::Junction => "Croise deux convoyeurs sans mélanger les flux.",
-            BuildingKind::Miner => "Extrait du minerai sans fin. À poser sur un gisement.",
-            BuildingKind::Furnace => "Fond les minerais en plaques. Accepte par toutes les faces.",
-            BuildingKind::SteelFurnace => "Fonderie 2 fois plus rapide.",
-            BuildingKind::Assembler => "Fabrique la recette choisie. Cliquez dessus pour la régler.",
             BuildingKind::Chest => "Stocke des objets. Peut les expulser vers l'avant (réglable).",
+            BuildingKind::Miner => "Extrait du minerai sans fin. À poser sur un gisement.",
+            BuildingKind::ElectricMiner => "Foreuse 3 fois plus rapide. Demande de l'électricité (90 kW).",
+            BuildingKind::Furnace => "Fond minerais, sable et pierre. Accepte par toutes les faces.",
+            BuildingKind::ElectricFurnace => "Fonderie 2 fois plus rapide. Demande de l'électricité (90 kW).",
+            BuildingKind::Assembler => "Fabrique la recette choisie. Cliquez dessus pour la régler.",
+            BuildingKind::AdvancedAssembler => "2 fois plus rapide et sait tout fabriquer. Électricité : 150 kW.",
+            BuildingKind::Refinery => "Transforme le pétrole en plastique et carburant. Électricité : 120 kW.",
+            BuildingKind::PowerPole => "Relie les machines au réseau : bâtiments à 4,5 tuiles, autres poteaux à 7,5.",
+            BuildingKind::Generator => "Brûle du charbon ou du carburant pour produire 120 kW. Alimentez-le par convoyeur.",
+            BuildingKind::SolarPanel => "Produit 40 kW, mais seulement de jour. Sans combustible.",
+            BuildingKind::Accumulator => "Stocke l'excédent d'électricité et le restitue en cas de manque (nuit, pic).",
+            BuildingKind::Lamp => "Éclaire les alentours la nuit. Électricité : 6 kW.",
             BuildingKind::Lab => "Consomme des packs de science pour la recherche (touche T).",
+            BuildingKind::LaunchPad => "Livrez-lui des pièces de fusée et du carburant : le lancement est l'objectif final.",
         }
     }
 
@@ -153,25 +296,47 @@ impl BuildingKind {
             BuildingKind::Router => &[(Item::IronPlate, 3), (Item::Gear, 1)],
             BuildingKind::Sorter => &[(Item::IronPlate, 2), (Item::Circuit, 2)],
             BuildingKind::Junction => &[(Item::IronPlate, 3)],
-            BuildingKind::Miner => &[(Item::IronPlate, 4), (Item::Gear, 2)],
-            BuildingKind::Furnace => &[(Item::Stone, 5)],
-            BuildingKind::SteelFurnace => &[(Item::Steel, 6), (Item::Stone, 10)],
-            BuildingKind::Assembler => &[(Item::IronPlate, 5), (Item::Gear, 3), (Item::Circuit, 3)],
             BuildingKind::Chest => &[(Item::IronPlate, 4)],
+            BuildingKind::Miner => &[(Item::IronPlate, 4), (Item::Gear, 2)],
+            BuildingKind::ElectricMiner => &[(Item::IronPlate, 10), (Item::Gear, 6), (Item::Circuit, 6), (Item::Steel, 4)],
+            BuildingKind::Furnace => &[(Item::Stone, 5)],
+            BuildingKind::ElectricFurnace => &[(Item::Steel, 8), (Item::Brick, 10), (Item::Circuit, 4)],
+            BuildingKind::Assembler => &[(Item::IronPlate, 5), (Item::Gear, 3), (Item::Circuit, 3)],
+            BuildingKind::AdvancedAssembler => &[(Item::Steel, 10), (Item::Circuit, 10), (Item::Processor, 4), (Item::Gear, 10)],
+            BuildingKind::Refinery => &[(Item::Steel, 10), (Item::Brick, 10), (Item::Circuit, 5), (Item::Gear, 10)],
+            BuildingKind::PowerPole => &[(Item::IronPlate, 1), (Item::CopperPlate, 2)],
+            BuildingKind::Generator => &[(Item::IronPlate, 10), (Item::Gear, 5), (Item::Brick, 10)],
+            BuildingKind::SolarPanel => &[(Item::Silicon, 6), (Item::Glass, 6), (Item::Circuit, 6), (Item::Steel, 5)],
+            BuildingKind::Accumulator => &[(Item::Battery, 5), (Item::IronPlate, 5), (Item::CopperPlate, 5)],
+            BuildingKind::Lamp => &[(Item::IronPlate, 2), (Item::Glass, 2), (Item::CopperPlate, 1)],
             BuildingKind::Lab => &[(Item::IronPlate, 6), (Item::Gear, 4), (Item::Circuit, 4)],
+            BuildingKind::LaunchPad => &[(Item::Steel, 40), (Item::Processor, 20), (Item::Plastic, 20), (Item::Brick, 30)],
         }
     }
 
     /// Faut-il une direction (et peut-on pivoter le bâtiment une fois posé) ?
     pub fn rotatable(self) -> bool {
-        !matches!(self, BuildingKind::Router | BuildingKind::Junction | BuildingKind::Lab)
+        matches!(
+            self,
+            BuildingKind::Belt
+                | BuildingKind::FastBelt
+                | BuildingKind::Sorter
+                | BuildingKind::Chest
+                | BuildingKind::Miner
+                | BuildingKind::ElectricMiner
+                | BuildingKind::Furnace
+                | BuildingKind::ElectricFurnace
+                | BuildingKind::Assembler
+                | BuildingKind::AdvancedAssembler
+                | BuildingKind::Refinery
+        )
     }
 
     pub fn casts_shadow(self) -> bool {
         !matches!(self, BuildingKind::Belt | BuildingKind::FastBelt)
     }
 
-    /// Fabrique le bâtiment. `ore` = minerai présent sous la tuile (pour la foreuse).
+    /// Fabrique le bâtiment. `ore` = minerai présent sous la tuile (pour les foreuses).
     /// Renvoie `None` si les conditions de construction ne sont pas remplies.
     pub fn create(self, dir: Dir, ore: Option<Item>) -> Option<Box<dyn Building>> {
         let building: Box<dyn Building> = match self {
@@ -179,12 +344,20 @@ impl BuildingKind {
             BuildingKind::Router => Box::new(Router::new()),
             BuildingKind::Sorter => Box::new(Sorter::new(dir)),
             BuildingKind::Junction => Box::new(Junction::new()),
-            BuildingKind::Miner => Box::new(Miner::new(dir, ore?)),
-            BuildingKind::Furnace => Box::new(Crafter::furnace(self, dir, 1.0)),
-            BuildingKind::SteelFurnace => Box::new(Crafter::furnace(self, dir, 2.0)),
-            BuildingKind::Assembler => Box::new(Crafter::assembler(dir)),
             BuildingKind::Chest => Box::new(Chest::new(dir)),
+            BuildingKind::Miner | BuildingKind::ElectricMiner => Box::new(Miner::new(self, dir, ore?)),
+            BuildingKind::Furnace => Box::new(Crafter::furnace(self, dir, 1.0)),
+            BuildingKind::ElectricFurnace => Box::new(Crafter::furnace(self, dir, 2.0)),
+            BuildingKind::Assembler => Box::new(Crafter::assembler(dir)),
+            BuildingKind::AdvancedAssembler => Box::new(Crafter::advanced_assembler(dir)),
+            BuildingKind::Refinery => Box::new(Crafter::refinery(dir)),
+            BuildingKind::PowerPole => Box::new(PowerPole::new()),
+            BuildingKind::Generator => Box::new(Generator::new()),
+            BuildingKind::SolarPanel => Box::new(SolarPanel::new()),
+            BuildingKind::Accumulator => Box::new(Accumulator::new()),
+            BuildingKind::Lamp => Box::new(Lamp::new()),
             BuildingKind::Lab => Box::new(Lab::new()),
+            BuildingKind::LaunchPad => Box::new(LaunchPad::new()),
         };
         Some(building)
     }

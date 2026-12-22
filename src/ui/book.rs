@@ -25,7 +25,27 @@ pub fn book(state: &UiState, view: &UiView, events: &mut Vec<UiEvent>) {
         }
     }
 
+    // Liste défilante (molette) : il y a plus d'entrées que de lignes visibles.
     let list_top = r.y + 84.0;
+    let row_h = 36.0;
+    let visible = (((r.y + r.h - 12.0) - list_top) / row_h) as usize;
+    let total = match state.book_tab {
+        BookTab::Items => Item::ALL.len(),
+        BookTab::Buildings => BuildingKind::ALL.len(),
+    };
+    let start = state.book_scroll.min(total.saturating_sub(visible));
+    let list_rect = Rect::new(r.x + 12.0, list_top, 250.0, visible as f32 * row_h);
+    if list_rect.contains(widgets::mouse()) {
+        let (_, wheel) = mouse_wheel();
+        if wheel != 0.0 {
+            events.push(UiEvent::BookScroll(if wheel > 0.0 { -1 } else { 1 }));
+        }
+    }
+    if total > visible {
+        let text = format!("{}-{} / {}   (molette)", start + 1, (start + visible).min(total), total);
+        draw_text(&text, r.x + 16.0, r.y + r.h - 4.0, 14.0, widgets::GREY);
+    }
+
     let detail = Rect::new(r.x + 276.0, r.y + 44.0, r.w - 288.0, r.h - 56.0);
     gfx::fill(detail, Color::new(0.0, 0.0, 0.0, 0.25));
 
@@ -35,16 +55,16 @@ pub fn book(state: &UiState, view: &UiView, events: &mut Vec<UiEvent>) {
                 Some(BookSel::Item(item)) => item,
                 _ => Item::ALL[0],
             };
-            for (i, &item) in Item::ALL.iter().enumerate() {
+            for (n, &item) in Item::ALL.iter().enumerate().skip(start).take(visible) {
                 let known = craftbook::item_known(item, view.rules);
-                let row = Rect::new(r.x + 12.0, list_top + i as f32 * 38.0, 250.0, 34.0);
+                let row = Rect::new(r.x + 12.0, list_top + (n - start) as f32 * row_h, 250.0, row_h - 4.0);
                 let click = widgets::row(row, true, item == selected);
                 if known {
-                    gfx::item_icon(item, vec2(row.x + 20.0, row.y + 17.0), 22.0);
-                    draw_text(item.label(), row.x + 42.0, row.y + 23.0, 19.0, WHITE);
+                    gfx::item_icon(item, vec2(row.x + 20.0, row.y + 16.0), 22.0);
+                    draw_text(item.label(), row.x + 42.0, row.y + 22.0, 19.0, WHITE);
                 } else {
-                    draw_circle(row.x + 20.0, row.y + 17.0, 9.0, Color::new(0.25, 0.25, 0.3, 1.0));
-                    draw_text("???", row.x + 42.0, row.y + 23.0, 19.0, widgets::GREY);
+                    draw_circle(row.x + 20.0, row.y + 16.0, 9.0, Color::new(0.25, 0.25, 0.3, 1.0));
+                    draw_text("???", row.x + 42.0, row.y + 22.0, 19.0, widgets::GREY);
                 }
                 if click == Click::Left {
                     events.push(UiEvent::BookSelect(BookSel::Item(item)));
@@ -57,18 +77,18 @@ pub fn book(state: &UiState, view: &UiView, events: &mut Vec<UiEvent>) {
                 Some(BookSel::Building(kind)) => kind,
                 _ => BuildingKind::ALL[0],
             };
-            for (i, &kind) in BuildingKind::ALL.iter().enumerate() {
+            for (n, &kind) in BuildingKind::ALL.iter().enumerate().skip(start).take(visible) {
                 let known = view.rules.building_unlocked(kind);
-                let row = Rect::new(r.x + 12.0, list_top + i as f32 * 38.0, 250.0, 34.0);
+                let row = Rect::new(r.x + 12.0, list_top + (n - start) as f32 * row_h, 250.0, row_h - 4.0);
                 let click = widgets::row(row, true, kind == selected);
                 if known {
                     if let Some(preview) = kind.create(Dir::Right, Some(Item::IronOre)) {
-                        gfx::draw_preview(preview.as_ref(), Rect::new(row.x + 1.0, row.y + 1.0, 32.0, 32.0), view.time);
+                        gfx::draw_preview(preview.as_ref(), Rect::new(row.x + 1.0, row.y + 1.0, 30.0, 30.0), view.time);
                     }
-                    draw_text(kind.label(), row.x + 42.0, row.y + 23.0, 19.0, WHITE);
+                    draw_text(kind.label(), row.x + 42.0, row.y + 22.0, 19.0, WHITE);
                 } else {
-                    draw_circle(row.x + 17.0, row.y + 17.0, 9.0, Color::new(0.25, 0.25, 0.3, 1.0));
-                    draw_text("???", row.x + 42.0, row.y + 23.0, 19.0, widgets::GREY);
+                    draw_circle(row.x + 17.0, row.y + 16.0, 9.0, Color::new(0.25, 0.25, 0.3, 1.0));
+                    draw_text("???", row.x + 42.0, row.y + 22.0, 19.0, widgets::GREY);
                 }
                 if click == Click::Left {
                     events.push(UiEvent::BookSelect(BookSel::Building(kind)));
@@ -114,10 +134,12 @@ fn item_detail(item: Item, view: &UiView, a: Rect) {
 
     match craftbook::recipe_for(item) {
         None => {
-            y = para(
-                "Ressource brute : on la récupère à la main (clic maintenu sur le gisement) ou automatiquement avec une Foreuse posée dessus.",
-                x, y, w, 18, widgets::LIGHT,
-            );
+            let text = if item.hand_minable() {
+                "Ressource brute : on la récupère à la main (clic maintenu sur le gisement) ou automatiquement avec une Foreuse posée dessus."
+            } else {
+                "Ressource brute : uniquement avec une Foreuse posée sur le gisement (impossible à la pioche)."
+            };
+            y = para(text, x, y, w, 18, widgets::LIGHT);
         }
         Some(id) => {
             let data = id.data();
@@ -144,7 +166,11 @@ fn item_detail(item: Item, view: &UiView, a: Rect) {
         let name = format!("{}. {}", i + 1, step.item.label());
         draw_text(&name, x + 30.0, y + 16.0, 18.0, WHITE);
         let how = match step.recipe {
-            None => "miner (main ou Foreuse)".to_string(),
+            None => if step.item.hand_minable() {
+                "miner (main ou Foreuse)".to_string()
+            } else {
+                "miner (Foreuse uniquement)".to_string()
+            },
             Some(id) => {
                 let needs: Vec<String> = id
                     .data()

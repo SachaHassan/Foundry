@@ -2,7 +2,7 @@
 //! sauvegarde/chargement. Les écrans (titre, pause) sont gérés par `App`.
 
 use crate::audio::Sfx;
-use crate::building::BuildingKind;
+use crate::building::{BuildingKind, Category, Inspect, PowerRole};
 use crate::config::*;
 use crate::craftbook;
 use crate::direction::Dir;
@@ -32,7 +32,7 @@ const SLOT_KEYS: [KeyCode; 11] = [
     KeyCode::Minus,
 ];
 
-const SAVE_HEADER: &str = "FOUNDRY 1";
+const SAVE_HEADER: &str = "FOUNDRY 2";
 
 /// Ce que `Game::update` demande à l'application.
 pub struct Flow {
@@ -49,6 +49,9 @@ pub struct Game {
     inspected: Option<(i32, i32)>,
     selected: Option<BuildingKind>,
     unlocked: Vec<BuildingKind>,
+    /// Bâtiments de l'onglet courant (barre de construction).
+    hotbar: Vec<BuildingKind>,
+    category: Category,
     known_items: Vec<Item>,
     dir: Dir,
     accumulator: f32,
@@ -72,6 +75,8 @@ impl Game {
             inspected: None,
             selected: None,
             unlocked: Vec::new(),
+            hotbar: Vec::new(),
+            category: Category::Logistics,
             known_items: Vec::new(),
             dir: Dir::Right,
             accumulator: 0.0,
@@ -144,6 +149,38 @@ impl Game {
     fn refresh_unlocks(&mut self) {
         self.unlocked = self.research.rules().unlocked_buildings();
         self.known_items = craftbook::known_items(self.research.rules());
+        self.refresh_hotbar();
+    }
+
+    fn refresh_hotbar(&mut self) {
+        if !self.unlocked.iter().any(|k| k.category() == self.category) {
+            if let Some(kind) = self.unlocked.first() {
+                self.category = kind.category();
+            }
+        }
+        self.hotbar = self.unlocked.iter().copied().filter(|k| k.category() == self.category).collect();
+    }
+
+    fn next_category(&mut self) {
+        let available: Vec<Category> = Category::ALL
+            .iter()
+            .copied()
+            .filter(|&c| self.unlocked.iter().any(|k| k.category() == c))
+            .collect();
+        if available.is_empty() {
+            return;
+        }
+        let pos = available.iter().position(|&c| c == self.category).unwrap_or(0);
+        self.category = available[(pos + 1) % available.len()];
+        self.refresh_hotbar();
+        self.sfx.push(Sfx::Click);
+    }
+
+    /// Ensoleillement : 0 la nuit, 1 en plein jour. Une journée dure `DAY_LENGTH` secondes ;
+    /// la partie démarre le matin.
+    fn daylight(&self) -> f32 {
+        let phase = (self.playtime / DAY_LENGTH + 0.30).fract();
+        (0.5 + (std::f32::consts::TAU * (phase - 0.25)).sin() * 0.75).clamp(0.0, 1.0)
     }
 
     // ------------------------------------------------------------- Mise à jour
@@ -186,7 +223,14 @@ impl Game {
     }
 
     fn over_ui(&self, mouse: Vec2) -> bool {
-        ui::is_over_ui(&self.ui, self.inspected.is_some(), self.unlocked.len(), self.show_help, mouse)
+        ui::is_over_ui(
+            &self.ui,
+            self.inspected.is_some(),
+            self.hotbar.len(),
+            self.show_help,
+            self.player.inventory.distinct(),
+            mouse,
+        )
     }
 
     fn close_windows(&mut self) {
@@ -221,6 +265,9 @@ impl Game {
         if is_key_pressed(KeyCode::R) {
             self.dir = self.dir.cw();
         }
+        if is_key_pressed(KeyCode::Tab) {
+            self.next_category();
+        }
         if is_key_pressed(KeyCode::X) {
             self.selected = None;
         }
@@ -237,7 +284,7 @@ impl Game {
         }
         for (i, key) in SLOT_KEYS.iter().enumerate() {
             if is_key_pressed(*key) {
-                if let Some(&kind) = self.unlocked.get(i) {
+                if let Some(&kind) = self.hotbar.get(i) {
                     self.toggle_selection(kind);
                 }
             }
@@ -365,8 +412,9 @@ impl Game {
     /// Simulation à pas fixe : indépendante du framerate.
     fn step_simulation(&mut self, dt: f32) {
         self.accumulator += dt.min(0.1);
+        let daylight = self.daylight();
         while self.accumulator >= SIM_STEP {
-            let completed = self.world.update(SIM_STEP, &mut self.research);
+            let completed = self.world.update(SIM_STEP, &mut self.research, daylight);
             self.accumulator -= SIM_STEP;
             for id in completed {
                 self.on_tech_completed(id);
@@ -452,11 +500,24 @@ impl Game {
                 UiEvent::BookTab(tab) => {
                     self.ui.book_tab = tab;
                     self.ui.book_sel = None;
+                    self.ui.book_scroll = 0;
                     self.sfx.push(Sfx::Click);
                 }
                 UiEvent::BookSelect(sel) => {
                     self.ui.book_sel = Some(sel);
                     self.sfx.push(Sfx::Click);
+                }
+                UiEvent::SelectCategory(category) => {
+                    self.category = category;
+                    self.refresh_hotbar();
+                    self.sfx.push(Sfx::Click);
+                }
+                UiEvent::ResearchTier(tier) => {
+                    self.ui.research_tier = tier;
+                    self.sfx.push(Sfx::Click);
+                }
+                UiEvent::BookScroll(delta) => {
+                    self.ui.book_scroll = (self.ui.book_scroll as i32 + delta).clamp(0, 40) as usize;
                 }
                 UiEvent::CloseInventory => self.ui.inventory_open = false,
                 UiEvent::CloseResearch => self.ui.research_open = false,
@@ -491,7 +552,7 @@ impl Game {
         clear_background(Color::new(0.05, 0.06, 0.07, 1.0));
         let player = || self.player.draw(&self.view, time);
         let actor: &dyn Fn() = &player;
-        render::draw_world(&self.world, &self.view, time, Some((self.player.pos(), actor)));
+        render::draw_world(&self.world, &self.view, time, 1.0 - self.daylight(), Some((self.player.pos(), actor)));
         if interactive {
             let mouse: Vec2 = mouse_position().into();
             self.draw_ghost(mouse, time);
@@ -506,26 +567,53 @@ impl Game {
     }
 
     fn build_ui(&self, mouse: Vec2, time: f32) -> Vec<UiEvent> {
-        let rules = self.research.rules();
-        let inspect = self
-            .inspected
-            .and_then(|(x, y)| self.world.building(x, y))
-            .and_then(|b| b.inspect(rules));
+        // Les règles de la recherche + l'ensoleillement du moment (panneaux solaires).
+        let mut rules = self.research.rules().clone();
+        rules.daylight = self.daylight();
+
+        let inspect = self.inspected.and_then(|(x, y)| {
+            let building = self.world.building(x, y)?;
+            let mut info = building.inspect(&rules)?;
+            self.add_power_lines(&mut info, building.kind(), x, y);
+            Some(info)
+        });
         let tooltip = if self.over_ui(mouse) { None } else { self.hover_text(mouse) };
         let view = UiView {
             player: &self.player.inventory,
             research: &self.research,
-            rules,
-            unlocked: &self.unlocked,
+            rules: &rules,
+            unlocked: &self.hotbar,
+            category: self.category,
             selected: self.selected,
             dir: self.dir,
             inspect: inspect.as_ref(),
             toasts: &self.toasts,
             tooltip,
             show_help: self.show_help,
+            daylight: self.daylight(),
+            launched: self.world.launched(),
             time,
         };
         ui::draw(&self.ui, &view)
+    }
+
+    /// Ajoute à la fenêtre d'un bâtiment électrique l'état de son réseau.
+    fn add_power_lines(&self, info: &mut Inspect, kind: BuildingKind, x: i32, y: i32) {
+        if kind.power_role() == PowerRole::None {
+            return;
+        }
+        match self.world.net_stats_at(x, y) {
+            Some(net) => {
+                info.lines.push(format!("Réseau : {:.0} kW produits, {:.0} kW demandés", net.supply, net.demand));
+                if net.capacity > 0.0 {
+                    info.lines.push(format!("Accumulateurs : {:.0} / {:.0} kW·s", net.stored, net.capacity));
+                }
+                if net.satisfaction < 0.99 {
+                    info.lines.push(format!("Manque de courant : alimentation à {:.0}%", net.satisfaction * 100.0));
+                }
+            }
+            None => info.lines.push("Non raccordé : posez un poteau électrique à proximité.".to_string()),
+        }
     }
 
     fn hover_text(&self, mouse: Vec2) -> Option<String> {

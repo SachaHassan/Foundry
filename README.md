@@ -4,11 +4,8 @@ Jeu d'usine façon Factorio, en Rust + [macroquad](https://macroquad.rs), rendu 
 
     cargo run --release
 
-Pour générer l'exécutable optimisé : `cargo build --release`. Le binaire est créé dans
-`target/release/foundry` (Linux/macOS) ou `target/release/foundry.exe` (Windows).
-
 Sous Linux : `libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev`.
-Le workflow GitHub Actions (`.github/workflows/rust.yml`) vérifie la compilation et les tests.
+Un workflow GitHub Actions (`.github/workflows/build.yml`) compile des exécutables Windows/Linux/Mac.
 
 ## Jouer
 
@@ -17,10 +14,11 @@ avec les ressources de votre sac. Plus de mode dieu.
 
 | Action | Contrôle |
 |---|---|
-| Se déplacer | ZQSD / WASD / flèches |
+| Se déplacer | Une touche = une direction à l'écran : Z haut, S bas, Q gauche, D droite (deux touches = diagonale). WASD et flèches aussi |
 | Zoom | Molette |
 | Miner à la main | Rien de sélectionné + clic gauche maintenu sur un gisement |
-| Choisir un bâtiment | 1-9, 0, - ou clic sur la barre (re-cliquer / X = désélectionner) |
+| Onglet de construction | Tab ou clic sur les onglets (Logistique, Production, Énergie, Installations) |
+| Choisir un bâtiment | 1-7 (de l'onglet courant) ou clic sur la barre (re-cliquer / X = désélectionner) |
 | Construire | Clic gauche (maintenir pour peindre) — consomme le coût affiché |
 | Pivoter | R (sur un bâtiment déjà posé : le re-poser dans une autre direction) |
 | Démonter | Clic droit (coût remboursé, contenu récupéré) |
@@ -91,3 +89,26 @@ Il décrit aussi chaque bâtiment (coût, usage). Toute la logique est dans `cra
 - `render.rs` : le monde en 4 passes pour la profondeur : eau (en contrebas) -> terre (falaises, sable, herbe, fleurs)
   -> ombres -> objets triés du fond vers l'avant, le joueur étant dessiné à son rang de profondeur.
 - Le curseur vise le sol pour construire/miner, et le volume du bâtiment pour l'ouvrir ou le démonter.
+
+
+## Progression (v4)
+
+- **Nouvelles ressources** : sable et pétrole (plus loin du départ : il faut explorer), puis briques, verre, silicium,
+  plastique, carburant, batteries, processeurs, pièces de fusée. Le pétrole ne se mine qu'avec une foreuse.
+- **Électricité** : poteaux (relient bâtiments à 4,5 tuiles et poteaux à 7,5), générateurs (charbon ou carburant, 120 kW),
+  panneaux solaires (40 kW, de jour seulement), accumulateurs (stockent l'excédent). Les machines avancées
+  (foreuse électrique, fonderie électrique, raffinerie, assembleur avancé, pas de tir) ralentissent si le courant manque.
+  Ouvrez n'importe quel bâtiment pour voir l'état de son réseau.
+- **Jour et nuit** (8 minutes) : le solaire s'arrête la nuit, les lampadaires et les fonderies éclairent.
+- **29 technologies** en 3 paliers (packs rouge, bleu, violet) : électricité, électronique, pétrochimie, batteries,
+  microprocesseurs, énergie solaire, rendement, exosquelette... jusqu'au **Programme spatial**.
+- **Objectif final** : produire 20 pièces de fusée et 20 carburants, les livrer au pas de tir, l'alimenter (300 kW)
+  et attendre le compte à rebours.
+
+## Architecture de l'électricité
+
+- `building/mod.rs` : chaque bâtiment déclare son rôle (`PowerRole`) ; le trait expose `power_demand`,
+  `power_capacity`, `set_power`, `set_load`, `energy`.
+- `world/power.rs` : reconstruit le graphe (union-find sur les poteaux) quand un bâtiment change, puis équilibre
+  chaque réseau à chaque pas : production, demande, charge/décharge des accumulateurs, consommation de combustible.
+- Les anciennes sauvegardes (version 1) ne sont plus lisibles : le format a changé avec les nouveaux objets.

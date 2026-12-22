@@ -3,7 +3,7 @@
 
 use crate::building::BuildingKind;
 use crate::item::{Inventory, Item};
-use crate::recipes::{RecipeId, ASSEMBLER_POOL, FURNACE_POOL, HAND_POOL};
+use crate::recipes::{RecipeId, ADVANCED_POOL, ASSEMBLER_POOL, FURNACE_POOL, HAND_POOL, REFINERY_POOL};
 use crate::research::{Effect, Rules, TECHS};
 
 /// Une étape de la chaîne : un objet et la façon de l'obtenir (None = ressource brute).
@@ -31,9 +31,13 @@ pub fn known_items(rules: &Rules) -> Vec<Item> {
 
 pub fn machines(id: RecipeId) -> &'static str {
     if FURNACE_POOL.contains(&id) {
-        "Fonderie ou Fonderie d'acier"
+        "Fonderie (ou électrique)"
+    } else if REFINERY_POOL.contains(&id) {
+        "Raffinerie"
     } else if ASSEMBLER_POOL.contains(&id) {
-        "Assembleur"
+        "Assembleur (ou avancé)"
+    } else if ADVANCED_POOL.contains(&id) {
+        "Assembleur avancé"
     } else {
         "?"
     }

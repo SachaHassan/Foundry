@@ -1,8 +1,12 @@
 //! Le monde : terrain + grille de bâtiments + règles de transfert d'items.
 
+mod power;
 mod terrain;
 
+pub use power::{Link, NetStats};
 pub use terrain::{tile_noise, Ground, Terrain};
+
+use power::Grid;
 
 use crate::building::{Building, BuildingKind};
 use crate::direction::Dir;
@@ -14,17 +18,25 @@ pub struct World {
     seed: u32,
     terrain: Terrain,
     tiles: Vec<Option<Box<dyn Building>>>,
+    power: Grid,
+    tick: u64,
+    launched: bool,
 }
 
 impl World {
     pub fn generate(width: usize, height: usize, seed: u32) -> Self {
         let terrain = Terrain::generate(width, height, seed);
         let tiles = (0..width * height).map(|_| None).collect();
-        Self { seed, terrain, tiles }
+        Self { seed, terrain, tiles, power: Grid::new(), tick: 0, launched: false }
     }
 
     pub fn seed(&self) -> u32 {
         self.seed
+    }
+
+    /// La fusée a-t-elle décollé ? (condition de victoire)
+    pub fn launched(&self) -> bool {
+        self.launched
     }
 
     pub fn terrain(&self) -> &Terrain {
@@ -77,6 +89,7 @@ impl World {
         match kind.create(dir, ore) {
             Some(building) => {
                 self.tiles[idx] = Some(building);
+                self.power.mark_dirty();
                 true
             }
             None => false,
@@ -88,6 +101,7 @@ impl World {
         let idx = self.index(x, y)?;
         let mut building = self.tiles[idx].take()?;
         let contents = building.drain();
+        self.power.mark_dirty();
         Some((building.kind(), contents))
     }
 
@@ -130,6 +144,7 @@ impl World {
                     if let Some(mut building) = kind.create(dir, Some(Item::IronOre)) {
                         building.load_state(&mut t);
                         self.tiles[idx] = Some(building);
+                        self.power.mark_dirty();
                     }
                 }
             }
@@ -138,8 +153,10 @@ impl World {
     }
 
     /// Avance la simulation. Renvoie les technologies terminées pendant ce pas.
-    pub fn update(&mut self, dt: f32, research: &mut Research) -> Vec<TechId> {
-        let rules = research.rules().clone();
+    pub fn update(&mut self, dt: f32, research: &mut Research, daylight: f32) -> Vec<TechId> {
+        let mut rules = research.rules().clone();
+        rules.daylight = daylight;
+        self.update_power(dt, &rules);
         for building in self.tiles.iter_mut().flatten() {
             building.update(dt, &rules);
         }
@@ -156,6 +173,11 @@ impl World {
 
         self.pull_items(&rules);
         self.transfer_items(&rules);
+
+        self.tick += 1;
+        if self.tick % 30 == 0 {
+            self.launched = self.tiles.iter().flatten().any(|b| b.launched());
+        }
         completed
     }
 

@@ -1,12 +1,12 @@
 //! Fenêtres : inventaire + fabrication manuelle, arbre de recherche, inspection de machine.
 
 use super::widgets::{self, Click};
-use super::{UiEvent, UiView};
+use super::{UiEvent, UiState, UiView};
 use crate::building::{Action, Inspect};
 use crate::gfx;
-use crate::item::Item;
+use crate::item::{Item, ITEM_COUNT};
 use crate::recipes;
-use crate::research::{TechId, TECH_COUNT};
+use crate::research::TechId;
 use macroquad::prelude::*;
 
 // -------------------------------------------------------------- Inventaire
@@ -26,21 +26,22 @@ pub fn inventory(view: &UiView, events: &mut Vec<UiEvent>) {
         widgets::GREY,
     );
 
-    let gap = 6.0;
-    let slot_w = (r.w - 28.0 - gap * 2.0) / 3.0;
-    let slot_h = 38.0;
+    let (cols, gap) = (4, 6.0);
+    let slot_w = (r.w - 28.0 - gap * (cols as f32 - 1.0)) / cols as f32;
+    let slot_h = 34.0;
     let top = r.y + 64.0;
     for (i, &item) in Item::ALL.iter().enumerate() {
         let slot = Rect::new(
-            r.x + 14.0 + (i % 3) as f32 * (slot_w + gap),
-            top + (i / 3) as f32 * (slot_h + gap),
+            r.x + 14.0 + (i % cols) as f32 * (slot_w + gap),
+            top + (i / cols) as f32 * (slot_h + gap),
             slot_w,
             slot_h,
         );
         widgets::item_slot(slot, item, view.player.get(item), false);
     }
 
-    let mut y = top + 4.0 * (slot_h + gap) + 14.0;
+    let rows = (ITEM_COUNT + cols - 1) / cols;
+    let mut y = top + rows as f32 * (slot_h + gap) + 12.0;
     draw_text("Fabrication manuelle", r.x + 14.0, y + 14.0, 22.0, WHITE);
     draw_text("clic g. : x1    clic d. : x5", r.x + 14.0, y + 34.0, 16.0, widgets::GREY);
     y += 46.0;
@@ -64,7 +65,7 @@ pub fn inventory(view: &UiView, events: &mut Vec<UiEvent>) {
 
 // --------------------------------------------------------------- Recherche
 
-pub fn research(view: &UiView, events: &mut Vec<UiEvent>) {
+pub fn research(state: &UiState, view: &UiView, events: &mut Vec<UiEvent>) {
     let r = super::research_rect();
     widgets::panel(r);
     draw_text("Recherche", r.x + 16.0, r.y + 32.0, 30.0, WHITE);
@@ -72,20 +73,38 @@ pub fn research(view: &UiView, events: &mut Vec<UiEvent>) {
         events.push(UiEvent::CloseResearch);
     }
     draw_text(
-        "Fabriquez des packs de science et livrez-les à un laboratoire (bâtiment Laboratoire).",
+        "Fabriquez des packs de science et livrez-les à un laboratoire. Les paliers supérieurs demandent plus de packs.",
         r.x + 16.0,
         r.y + 56.0,
         17.0,
         widgets::GREY,
     );
 
-    let cols = 3;
-    let gap = 10.0;
-    let top = r.y + 70.0;
-    let rows = (TECH_COUNT + cols - 1) / cols;
+    // Onglets de palier, avec le nombre de technologies terminées
+    const TABS: [&str; 3] = ["Palier 1 : rouge", "Palier 2 : bleu", "Palier 3 : violet"];
+    for (i, label) in TABS.iter().enumerate() {
+        let total = TechId::ALL.iter().filter(|id| id.def().tier() == i + 1).count();
+        let done = TechId::ALL
+            .iter()
+            .filter(|&&id| id.def().tier() == i + 1 && view.research.is_done(id))
+            .count();
+        let text = format!("{label}  ({done}/{total})");
+        let tab = Rect::new(r.x + 16.0 + i as f32 * 214.0, r.y + 66.0, 208.0, 30.0);
+        if widgets::button(tab, &text, true, state.research_tier == i) == Click::Left {
+            events.push(UiEvent::ResearchTier(i));
+        }
+    }
+
+    let ids: Vec<TechId> = TechId::ALL
+        .iter()
+        .copied()
+        .filter(|id| id.def().tier() == state.research_tier + 1)
+        .collect();
+    let (cols, rows, gap) = (3, 4, 10.0);
+    let top = r.y + 106.0;
     let card_w = (r.w - 24.0 - gap * (cols as f32 - 1.0)) / cols as f32;
     let card_h = ((r.y + r.h - 14.0 - top) - gap * (rows as f32 - 1.0)) / rows as f32;
-    for (i, &id) in TechId::ALL.iter().enumerate() {
+    for (i, &id) in ids.iter().enumerate() {
         let card = Rect::new(
             r.x + 12.0 + (i % cols) as f32 * (card_w + gap),
             top + (i / cols) as f32 * (card_h + gap),

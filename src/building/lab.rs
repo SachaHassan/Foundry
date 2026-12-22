@@ -8,7 +8,7 @@ use crate::research::Rules;
 use crate::save::{Out, Tokens};
 use macroquad::prelude::*;
 
-const PACKS: [Item; 2] = [Item::RedPack, Item::BluePack];
+const PACKS: [Item; 3] = [Item::RedPack, Item::BluePack, Item::PurplePack];
 
 /// Consomme les packs de science dont la recherche en cours a besoin.
 pub struct Lab {
@@ -152,7 +152,7 @@ impl Building for Lab {
         // Packs en attente
         for (i, pack) in PACKS.iter().enumerate() {
             if self.input.get(*pack) > 0 {
-                gfx::item_icon(*pack, t.pt(0.28 + 0.44 * i as f32, 0.78, 0.30), t.hw * 0.3);
+                gfx::item_icon(*pack, t.pt(0.2 + 0.3 * i as f32, 0.78, 0.30), t.hw * 0.3);
             }
         }
         if let Some((_, elapsed)) = self.working {

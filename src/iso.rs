@@ -153,6 +153,24 @@ impl Tile {
         self.quad(0.08, 0.08, 1.22, 1.22, 0.0, Color::new(0.0, 0.0, 0.0, 0.24));
     }
 
+    /// Éclair au-dessus de la tuile : signale une machine qui n'est pas alimentée.
+    pub fn bolt(&self, z: f32, color: Color) {
+        let c = self.pt(0.5, 0.5, z);
+        let s = self.hw * 0.24;
+        let pts = [
+            vec2(c.x + 0.25 * s, c.y - s),
+            vec2(c.x - 0.30 * s, c.y + 0.05 * s),
+            vec2(c.x + 0.30 * s, c.y - 0.05 * s),
+            vec2(c.x - 0.25 * s, c.y + s),
+        ];
+        let dark = Color::new(0.0, 0.0, 0.0, 0.8);
+        for (thickness, col) in [(5.0_f32, dark), (2.5, color)] {
+            for w in pts.windows(2) {
+                draw_line(w[0].x, w[0].y, w[1].x, w[1].y, thickness, col);
+            }
+        }
+    }
+
     /// Jauge de progression sous la tuile.
     pub fn bar(&self, fraction: f32, color: Color) {
         let c = self.pt(1.0, 1.0, 0.0);

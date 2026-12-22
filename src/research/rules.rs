@@ -15,6 +15,10 @@ pub struct Rules {
     pub player_speed: f32,
     pub reach: f32,
     pub backpack: u32,
+    /// Multiplicateur de production des générateurs et panneaux solaires.
+    pub power_output: f32,
+    /// Ensoleillement courant (0 nuit .. 1 plein jour) ; renseigné par la boucle de simulation.
+    pub daylight: f32,
 }
 
 impl Rules {
@@ -28,13 +32,15 @@ impl Rules {
             player_speed: 1.0,
             reach: BASE_REACH,
             backpack: BASE_BACKPACK,
+            power_output: 1.0,
+            daylight: 1.0,
         };
         for kind in [
             BuildingKind::Belt,
+            BuildingKind::Chest,
             BuildingKind::Miner,
             BuildingKind::Furnace,
             BuildingKind::Assembler,
-            BuildingKind::Chest,
             BuildingKind::Lab,
         ] {
             rules.buildings[kind as usize] = true;
@@ -42,6 +48,7 @@ impl Rules {
         for id in [
             RecipeId::SmeltIron,
             RecipeId::SmeltCopper,
+            RecipeId::SmeltBrick,
             RecipeId::Gear,
             RecipeId::Circuit,
             RecipeId::RedPack,
@@ -61,7 +68,7 @@ impl Rules {
             Effect::PlayerSpeed(v) => self.player_speed += v,
             Effect::Reach(v) => self.reach += v,
             Effect::Backpack(v) => self.backpack += v,
-            Effect::Victory => {}
+            Effect::PowerOutput(v) => self.power_output += v,
         }
     }
 

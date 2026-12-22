@@ -42,10 +42,6 @@ impl Research {
         !self.is_done(id) && id.def().requires.iter().all(|&r| self.is_done(r))
     }
 
-    pub fn victory(&self) -> bool {
-        self.is_done(TechId::Rocket)
-    }
-
     pub fn select(&mut self, id: TechId) -> bool {
         if self.is_available(id) {
             self.current = Some(id);

@@ -16,7 +16,7 @@ const WATER_DROP: f32 = 0.12;
 
 /// `actor` : position du joueur et fonction qui le dessine. Il est dessiné à son rang de profondeur,
 /// juste après la tuile qu'il occupe, pour passer correctement derrière ou devant les bâtiments.
-pub fn draw_world(world: &World, view: &Viewport, time: f32, actor: Option<(Vec2, &dyn Fn())>) {
+pub fn draw_world(world: &World, view: &Viewport, time: f32, darkness: f32, actor: Option<(Vec2, &dyn Fn())>) {
     let terrain = world.terrain();
     let (x0, y0, x1, y1) = view.visible_tiles(terrain.width() as i32, terrain.height() as i32);
     let on_screen = |t: &Tile| {
@@ -64,12 +64,19 @@ pub fn draw_world(world: &World, view: &Viewport, time: f32, actor: Option<(Vec2
     }
     // 4. Objets, du fond vers l'avant
     let actor_tile = actor.map(|(p, _)| (p.x.floor() as i32, p.y.floor() as i32));
+    let mut lights: Vec<(Tile, f32)> = Vec::new();
     for y in y0..=y1 {
         for x in x0..=x1 {
             let tile = view.tile(x, y);
             if on_screen(&tile) {
                 match world.building(x, y) {
-                    Some(building) => building.draw(&tile, time),
+                    Some(building) => {
+                        building.draw(&tile, time);
+                        let radius = building.light_radius();
+                        if radius > 0.0 {
+                            lights.push((tile, radius));
+                        }
+                    }
                     None => {
                         if let Some(Ground::Ore(item)) = terrain.get(x, y) {
                             draw_ore(item, terrain.amount(x, y), x, y, &tile);
@@ -82,6 +89,44 @@ pub fn draw_world(world: &World, view: &Viewport, time: f32, actor: Option<(Vec2
                     draw();
                 }
             }
+        }
+    }
+    draw_wires(world, view, &on_screen);
+    draw_night(&lights, darkness);
+}
+
+/// Fils entre poteaux, et entre poteaux et machines, avec un léger affaissement.
+fn draw_wires(world: &World, view: &Viewport, on_screen: &dyn Fn(&Tile) -> bool) {
+    let color = Color::new(0.07, 0.07, 0.09, 0.85);
+    for link in world.power_links() {
+        let (ta, tb) = (view.tile(link.a.0, link.a.1), view.tile(link.b.0, link.b.1));
+        if !on_screen(&ta) && !on_screen(&tb) {
+            continue;
+        }
+        let zb = if link.pole_to_pole { 0.92 } else { 0.45 };
+        let (p, q) = (ta.pt(0.5, 0.5, 0.92), tb.pt(0.5, 0.5, zb));
+        let mid = (p + q) * 0.5 + vec2(0.0, p.distance(q) * 0.06);
+        draw_line(p.x, p.y, mid.x, mid.y, 1.5, color);
+        draw_line(mid.x, mid.y, q.x, q.y, 1.5, color);
+    }
+}
+
+/// Voile sombre la nuit, puis halos chauds autour des sources de lumière.
+fn draw_night(lights: &[(Tile, f32)], darkness: f32) {
+    if darkness < 0.02 {
+        return;
+    }
+    draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.02, 0.04, 0.14, darkness * 0.62));
+    for (tile, radius) in lights {
+        let c = tile.pt(0.5, 0.5, 0.0);
+        for k in 0..5 {
+            let f = 1.0 - k as f32 * 0.18;
+            crate::iso::ellipse(
+                c,
+                radius * tile.hw * 1.41 * f,
+                radius * tile.hh * 1.41 * f,
+                Color::new(1.0, 0.85, 0.5, 0.07 * darkness),
+            );
         }
     }
 }

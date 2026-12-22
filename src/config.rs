@@ -33,3 +33,26 @@ pub const HAND_MINE_TIME: f32 = 0.9; // secondes par unité
 pub const DEFAULT_ZOOM: f32 = 38.0; // la demi-largeur d'un losange vaut 0.8 x zoom (pixels)
 pub const MIN_ZOOM: f32 = 14.0;
 pub const MAX_ZOOM: f32 = 90.0;
+
+// --- Électricité (puissances en kW, énergie en kW·s) ---
+/// Portée d'un poteau vers un autre poteau, et vers un bâtiment (en tuiles, centre à centre).
+pub const POLE_LINK_RANGE: f32 = 7.5;
+pub const POLE_SUPPLY_RANGE: f32 = 4.5;
+pub const GENERATOR_KW: f32 = 120.0;
+pub const SOLAR_KW: f32 = 40.0;
+pub const ACCUMULATOR_CAPACITY: f32 = 2400.0;
+pub const LAMP_KW: f32 = 6.0;
+pub const LAMP_RADIUS: f32 = 5.5;
+/// Durée de combustion d'une unité de combustible à pleine charge (secondes).
+pub const COAL_BURN_TIME: f32 = 12.0;
+pub const FUEL_BURN_TIME: f32 = 30.0;
+pub const GENERATOR_FUEL_CAP: u32 = 10;
+
+// --- Cycle jour/nuit ---
+pub const DAY_LENGTH: f32 = 480.0; // secondes réelles pour un jour complet
+
+// --- Pas de tir ---
+pub const LAUNCH_KW: f32 = 300.0;
+pub const LAUNCH_TIME: f32 = 20.0;
+pub const LAUNCH_PARTS: u32 = 20;
+pub const LAUNCH_FUEL: u32 = 20;

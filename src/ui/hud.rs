@@ -1,6 +1,7 @@
 //! Éléments d'interface toujours visibles : sac, barre de construction, aide, messages.
 
 use super::{widgets, Toast, UiEvent, UiView};
+use crate::building::{BuildingKind, Category};
 use crate::direction::Dir;
 use crate::gfx;
 use crate::item::Item;
@@ -18,12 +19,21 @@ pub fn slot_rect(i: usize, n: usize) -> Rect {
     Rect::new(x, screen_height() - SLOT - MARGIN, SLOT, SLOT)
 }
 
+fn tabs_y() -> f32 {
+    screen_height() - SLOT - MARGIN - 40.0
+}
+
+fn tab_rect(i: usize, count: usize) -> Rect {
+    let (w, gap) = (128.0, 6.0);
+    let total = count as f32 * w + (count as f32 - 1.0).max(0.0) * gap;
+    Rect::new((screen_width() - total) / 2.0 + i as f32 * (w + gap), tabs_y(), w, 28.0)
+}
+
+/// Zone de la barre de construction : onglets + cases.
 pub fn hotbar_bounds(n: usize) -> Rect {
-    if n == 0 {
-        return Rect::new(0.0, 0.0, 0.0, 0.0);
-    }
-    let (a, b) = (slot_rect(0, n), slot_rect(n - 1, n));
-    Rect::new(a.x - GAP, a.y - GAP, b.x + b.w - a.x + 2.0 * GAP, SLOT + 2.0 * GAP)
+    let half = (n as f32 * (SLOT + GAP)).max(540.0) / 2.0 + GAP;
+    let top = tabs_y() - GAP;
+    Rect::new(screen_width() / 2.0 - half, top, half * 2.0, screen_height() - top)
 }
 
 pub fn resources_rect(rows: usize) -> Rect {
@@ -31,7 +41,7 @@ pub fn resources_rect(rows: usize) -> Rect {
 }
 
 pub fn help_rect() -> Rect {
-    Rect::new(10.0, screen_height() - 150.0, 290.0, 140.0)
+    Rect::new(10.0, screen_height() - 170.0, 290.0, 160.0)
 }
 
 pub fn draw_resources(view: &UiView) {
@@ -43,6 +53,15 @@ pub fn draw_resources(view: &UiView) {
     let r = resources_rect(items.len());
     widgets::panel(r);
     draw_text(&format!("Sac (max {} / type)", view.rules.backpack), r.x + 12.0, r.y + 22.0, 18.0, widgets::LIGHT);
+    let (clock, clock_color) = if view.daylight > 0.7 {
+        ("Jour", Color::new(1.0, 0.9, 0.5, 1.0))
+    } else if view.daylight < 0.3 {
+        ("Nuit", Color::new(0.6, 0.7, 1.0, 1.0))
+    } else {
+        ("Crépuscule", Color::new(1.0, 0.7, 0.5, 1.0))
+    };
+    let clock_w = measure_text(clock, None, 18, 1.0).width;
+    draw_text(clock, r.x + r.w - clock_w - 10.0, r.y + 22.0, 18.0, clock_color);
     if items.is_empty() {
         draw_text("(vide)", r.x + 12.0, r.y + 46.0, 18.0, widgets::GREY);
     }
@@ -63,20 +82,19 @@ pub fn draw_resources(view: &UiView) {
                 Color::new(1.0, 0.85, 0.3, 1.0),
             );
         }
-        None => {
-            draw_text("Aucune recherche (T)", r.x + 12.0, y0 + 14.0, 16.0, widgets::GREY);
-        }
+        None => draw_text("Aucune recherche (T)", r.x + 12.0, y0 + 14.0, 16.0, widgets::GREY),
     }
 }
 
 pub fn draw_help() {
-    const LINES: [&str; 7] = [
+    const LINES: [&str; 8] = [
         "ZQSD : se déplacer   Molette : zoom",
         "Clic g. : construire / miner / ouvrir",
         "Clic d. : démonter (remboursé)",
         "R : pivoter   X : désélectionner",
         "E : inventaire   T : recherche",
         "B : livre de craft   Échap : pause",
+        "Tab : changer d'onglet de construction",
         "Maj + clic g. : ouvrir un bâtiment",
     ];
     let r = help_rect();
@@ -88,10 +106,20 @@ pub fn draw_help() {
 
 pub fn draw_hotbar(view: &UiView, events: &mut Vec<UiEvent>) {
     let n = view.unlocked.len();
-    if n == 0 {
-        return;
-    }
     widgets::panel(hotbar_bounds(n));
+
+    // Onglets : uniquement les catégories qui contiennent au moins un bâtiment débloqué.
+    let categories: Vec<Category> = Category::ALL
+        .iter()
+        .copied()
+        .filter(|&c| BuildingKind::ALL.iter().any(|&k| k.category() == c && view.rules.building_unlocked(k)))
+        .collect();
+    for (i, &category) in categories.iter().enumerate() {
+        let tab = tab_rect(i, categories.len());
+        if widgets::button(tab, category.label(), true, category == view.category) == widgets::Click::Left {
+            events.push(UiEvent::SelectCategory(category));
+        }
+    }
     let mut hovered = None;
 
     for (i, &kind) in view.unlocked.iter().enumerate() {
@@ -153,7 +181,7 @@ pub fn draw_toasts(toasts: &[Toast]) {
 }
 
 pub fn draw_banner(view: &UiView) {
-    if !view.research.victory() {
+    if !view.launched {
         return;
     }
     let text = "VICTOIRE ! La fusée est lancée.";

@@ -7,9 +7,9 @@ pub mod menu;
 mod widgets;
 mod windows;
 
-use crate::building::{Action, BuildingKind, Inspect};
+use crate::building::{Action, BuildingKind, Category, Inspect};
 use crate::direction::Dir;
-use crate::item::{Inventory, Item, ITEM_COUNT};
+use crate::item::{Inventory, Item};
 use crate::recipes::RecipeId;
 use crate::research::{Research, Rules, TechId};
 use macroquad::prelude::*;
@@ -39,6 +39,8 @@ pub struct UiState {
     pub book_open: bool,
     pub book_tab: BookTab,
     pub book_sel: Option<BookSel>,
+    pub book_scroll: usize,
+    pub research_tier: usize,
 }
 
 pub enum UiEvent {
@@ -48,6 +50,9 @@ pub enum UiEvent {
     Machine(Action),
     BookTab(BookTab),
     BookSelect(BookSel),
+    BookScroll(i32),
+    SelectCategory(Category),
+    ResearchTier(usize),
     CloseInventory,
     CloseResearch,
     CloseBook,
@@ -59,20 +64,26 @@ pub struct UiView<'a> {
     pub player: &'a Inventory,
     pub research: &'a Research,
     pub rules: &'a Rules,
+    /// Bâtiments de l'onglet de construction courant.
     pub unlocked: &'a [BuildingKind],
+    pub category: Category,
     pub selected: Option<BuildingKind>,
     pub dir: Dir,
     pub inspect: Option<&'a Inspect>,
     pub toasts: &'a [Toast],
     pub tooltip: Option<String>,
     pub show_help: bool,
+    /// Ensoleillement (0 nuit .. 1 jour).
+    pub daylight: f32,
+    /// La fusée a décollé.
+    pub launched: bool,
     pub time: f32,
 }
 
 // ------------------------------------------------------------------ Layout
 
 fn inventory_rect() -> Rect {
-    Rect::new(290.0, 80.0, 420.0, 400.0)
+    Rect::new(290.0, 60.0, 430.0, 530.0)
 }
 
 fn research_rect() -> Rect {
@@ -92,9 +103,16 @@ fn inspect_rect() -> Rect {
 }
 
 /// Vrai si le curseur est sur un élément d'interface (on ne construit pas dessous).
-pub fn is_over_ui(state: &UiState, has_inspect: bool, hotbar_slots: usize, show_help: bool, p: Vec2) -> bool {
+pub fn is_over_ui(
+    state: &UiState,
+    has_inspect: bool,
+    hotbar_slots: usize,
+    show_help: bool,
+    resource_rows: usize,
+    p: Vec2,
+) -> bool {
     hud::hotbar_bounds(hotbar_slots).contains(p)
-        || hud::resources_rect(ITEM_COUNT).contains(p)
+        || hud::resources_rect(resource_rows).contains(p)
         || (show_help && hud::help_rect().contains(p))
         || (state.inventory_open && inventory_rect().contains(p))
         || (state.research_open && research_rect().contains(p))
@@ -112,7 +130,7 @@ pub fn draw(state: &UiState, view: &UiView) -> Vec<UiEvent> {
         windows::inventory(view, &mut events);
     }
     if state.research_open {
-        windows::research(view, &mut events);
+        windows::research(state, view, &mut events);
     }
     if state.book_open {
         book::book(state, view, &mut events);
