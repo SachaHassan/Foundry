@@ -112,3 +112,17 @@ Il décrit aussi chaque bâtiment (coût, usage). Toute la logique est dans `cra
 - `world/power.rs` : reconstruit le graphe (union-find sur les poteaux) quand un bâtiment change, puis équilibre
   chaque réseau à chaque pas : production, demande, charge/décharge des accumulateurs, consommation de combustible.
 - Les anciennes sauvegardes (version 1) ne sont plus lisibles : le format a changé avec les nouveaux objets.
+
+
+## Rendu détaillé (v5)
+
+- **Terrain** : prairies claires/sombres et plaques de terre sèche en bruit continu (`field`), brins d'herbe, massifs de fleurs,
+  cailloux ; berges avec sable humide ; falaises striées ; eau plus sombre en profondeur, vaguelettes, éclats, nénuphars, écume.
+- **Végétation** : forêts (sapins et feuillus qui ondulent), buissons à baies, rochers. Jamais près du départ, et
+  masqués par les bâtiments. Purement décoratifs (le joueur les traverse).
+- **Gisements** propres à chaque ressource : rochers anguleux à veines (fer bleuté, cuivre orangé et patine verte, charbon
+  luisant, pierre fissurée), dunes de sable avec rides, flaque de pétrole irisée avec bulles. Le nombre de rochers baisse avec le stock.
+- **Icônes d'objets** redessinées : cailloux à facettes, lingots, engrenages à dents, circuits à pistes, fioles, jerrycan, etc.
+- **Joueur** : marche animée (jambes, bras, pas de poussière), sac à dos, casque et visière, lampe frontale ; de face, de dos et de profil ;
+  il se tourne vers ce qu'il mine et manie la pioche avec étincelles.
+- **Ambiance** : ombres de nuages le jour, vignettage, halo de la lampe du joueur la nuit.

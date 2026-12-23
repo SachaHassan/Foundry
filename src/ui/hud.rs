@@ -82,7 +82,9 @@ pub fn draw_resources(view: &UiView) {
                 Color::new(1.0, 0.85, 0.3, 1.0),
             );
         }
-        None => draw_text("Aucune recherche (T)", r.x + 12.0, y0 + 14.0, 16.0, widgets::GREY),
+        None => {
+            draw_text("Aucune recherche (T)", r.x + 12.0, y0 + 14.0, 16.0, widgets::GREY);
+        }
     }
 }
 

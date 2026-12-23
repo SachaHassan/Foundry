@@ -4,7 +4,7 @@ mod power;
 mod terrain;
 
 pub use power::{Link, NetStats};
-pub use terrain::{tile_noise, Ground, Terrain};
+pub use terrain::{field, tile_noise, Ground, Terrain};
 
 use power::Grid;
 

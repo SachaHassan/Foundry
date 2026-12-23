@@ -157,6 +157,11 @@ pub fn tile_noise(x: i32, y: i32, salt: u32) -> f32 {
     (h & 0xFFFF) as f32 / 65_535.0
 }
 
+/// Bruit continu [0, 1] : grandes zones (prairies, forêts, plaques de terre sèche).
+pub fn field(x: f32, y: f32, seed: u32) -> f32 {
+    value_noise(x, y, seed)
+}
+
 fn value_noise(x: f32, y: f32, seed: u32) -> f32 {
     let (x0, y0) = (x.floor(), y.floor());
     let (sx, sy) = (smooth(x - x0), smooth(y - y0));
