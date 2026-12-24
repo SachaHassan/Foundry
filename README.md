@@ -126,3 +126,19 @@ Il décrit aussi chaque bâtiment (coût, usage). Toute la logique est dans `cra
 - **Joueur** : marche animée (jambes, bras, pas de poussière), sac à dos, casque et visière, lampe frontale ; de face, de dos et de profil ;
   il se tourne vers ce qu'il mine et manie la pioche avec étincelles.
 - **Ambiance** : ombres de nuages le jour, vignettage, halo de la lampe du joueur la nuit.
+
+
+## Monde infini, filons et mode créatif (v6)
+
+- **Monde infini** : le terrain est généré par morceaux de 16x16 tuiles, uniquement dans un rayon de 100 tuiles autour du
+  joueur (`GENERATION_RADIUS`). Les morceaux inchangés très éloignés sont libérés (`KEEP_RADIUS`) et se régénèrent à
+  l'identique : la génération est déterministe (graine + coordonnées). Le zoom arrière est limité (`MIN_ZOOM`) : on ne voit
+  jamais le bord du monde généré.
+- **Filons de 3 à 10 tuiles** : le monde est découpé en cellules de 11x11 tuiles ; chacune a une chance (`VEIN_CHANCE`) de
+  contenir un filon, dont la forme est une petite croissance aléatoire. Quantité par tuile : 80 à 200 (`VEIN_AMOUNT_MIN/MAX`).
+  Les filons de départ (un de chaque ressource) sont deux fois plus riches. Tout est réglable dans `config.rs`.
+- **Mode créatif** (écran titre) : stock infini, toutes les technologies et recettes débloquées, construction gratuite et
+  remboursement désactivé. Sa sauvegarde est séparée (`save_creative.txt`) de celle du mode survie (`save.txt`).
+- **Sauvegarde** : seules les quantités de minerai modifiées et les bâtiments sont écrits (`T` et `B`). Les anciennes
+  sauvegardes (formats 1 et 2) ne sont plus lisibles.
+- Correction : les foreuses électriques épuisent désormais leur gisement comme les foreuses normales.

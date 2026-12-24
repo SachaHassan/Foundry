@@ -57,9 +57,9 @@ impl Viewport {
         (p.x - c.x).abs() / tile.hw + (p.y - c.y).abs() / tile.hh <= 1.0
     }
 
-    /// Tuiles à dessiner (x0, y0, x1, y1), bornes incluses, limitées à la carte.
+    /// Tuiles à dessiner (x0, y0, x1, y1), bornes incluses (le monde est infini).
     /// Marge à l'avant : les bâtiments hauts dépassent vers le haut de l'écran.
-    pub fn visible_tiles(&self, map_w: i32, map_h: i32) -> (i32, i32, i32, i32) {
+    pub fn visible_tiles(&self) -> (i32, i32, i32, i32) {
         let (sw, sh) = (screen_width(), screen_height());
         let mut min = vec2(f32::MAX, f32::MAX);
         let mut max = vec2(f32::MIN, f32::MIN);
@@ -69,10 +69,10 @@ impl Viewport {
             max = max.max(w);
         }
         (
-            (min.x.floor() as i32 - 1).max(0),
-            (min.y.floor() as i32 - 1).max(0),
-            (max.x.ceil() as i32 + 3).min(map_w - 1),
-            (max.y.ceil() as i32 + 3).min(map_h - 1),
+            min.x.floor() as i32 - 1,
+            min.y.floor() as i32 - 1,
+            max.x.ceil() as i32 + 3,
+            max.y.ceil() as i32 + 3,
         )
     }
 

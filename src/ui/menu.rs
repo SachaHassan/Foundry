@@ -8,8 +8,8 @@ use crate::persist::Settings;
 use macroquad::prelude::*;
 
 pub enum TitleChoice {
-    Continue,
-    NewGame,
+    Continue { creative: bool },
+    NewGame { creative: bool },
     Settings,
     Quit,
 }
@@ -28,7 +28,7 @@ pub struct SettingsOutcome {
 }
 
 const BUTTON_W: f32 = 340.0;
-const BUTTON_H: f32 = 50.0;
+const BUTTON_H: f32 = 46.0;
 const GOLD: Color = Color::new(1.0, 0.78, 0.25, 1.0);
 
 fn menu_button(y: f32, label: &str, enabled: bool) -> bool {
@@ -57,7 +57,7 @@ fn format_playtime(seconds: f32) -> String {
 /// Bande de convoyeur décorative : des objets défilent en bas de l'écran titre.
 fn draw_conveyor(time: f32) {
     let (sw, sh) = (screen_width(), screen_height());
-    let (y, h) = (sh - 120.0, 56.0);
+    let (y, h) = (sh - 84.0, 56.0);
     gfx::fill(Rect::new(0.0, y, sw, h), Color::new(0.12, 0.13, 0.15, 0.95));
     let rail = Color::new(0.35, 0.36, 0.40, 1.0);
     draw_rectangle(0.0, y, sw, 4.0, rail);
@@ -81,38 +81,43 @@ fn draw_conveyor(time: f32) {
     }
 }
 
-pub fn title(has_save: bool, playtime: Option<f32>, time: f32) -> Option<TitleChoice> {
+/// `saves` : temps de jeu des sauvegardes existantes, [survie, créatif].
+pub fn title(saves: [Option<f32>; 2], time: f32) -> Option<TitleChoice> {
     let (sw, sh) = (screen_width(), screen_height());
     dim_screen(0.55);
     draw_conveyor(time);
 
     let size = 120u16;
     let dims = measure_text("FOUNDRY", None, size, 1.0);
-    let (x, y) = ((sw - dims.width) / 2.0, sh * 0.25);
+    let (x, y) = ((sw - dims.width) / 2.0, sh * 0.22);
     draw_text("FOUNDRY", x + 5.0, y + 6.0, size as f32, Color::new(0.0, 0.0, 0.0, 0.6));
     draw_text("FOUNDRY", x, y, size as f32, GOLD);
     centered_text("Usine - science - fusée", y + 42.0, 28, widgets::LIGHT);
 
     let mut choice = None;
-    let mut by = sh * 0.42;
-    if has_save {
-        let label = match playtime {
-            Some(p) => format!("Continuer  ({})", format_playtime(p)),
-            None => "Continuer".to_string(),
-        };
-        if menu_button(by, &label, true) {
-            choice = Some(TitleChoice::Continue);
+    let mut by = sh * 0.36;
+    let step = 54.0;
+    for (creative, label) in [(false, "Continuer"), (true, "Continuer (créatif)")] {
+        if let Some(playtime) = saves[creative as usize] {
+            let text = format!("{label}  ({})", format_playtime(playtime));
+            if menu_button(by, &text, true) {
+                choice = Some(TitleChoice::Continue { creative });
+            }
+            by += step;
         }
-        by += 62.0;
     }
     if menu_button(by, "Nouvelle partie", true) {
-        choice = Some(TitleChoice::NewGame);
+        choice = Some(TitleChoice::NewGame { creative: false });
     }
-    by += 62.0;
+    by += step;
+    if menu_button(by, "Mode créatif (nouvelle partie)", true) {
+        choice = Some(TitleChoice::NewGame { creative: true });
+    }
+    by += step;
     if menu_button(by, "Paramètres", true) {
         choice = Some(TitleChoice::Settings);
     }
-    by += 62.0;
+    by += step;
     if menu_button(by, "Quitter", true) {
         choice = Some(TitleChoice::Quit);
     }

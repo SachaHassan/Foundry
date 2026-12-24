@@ -73,6 +73,8 @@ pub struct UiView<'a> {
     pub toasts: &'a [Toast],
     pub tooltip: Option<String>,
     pub show_help: bool,
+    /// Mode créatif : stock infini, tout est débloqué.
+    pub creative: bool,
     /// Ensoleillement (0 nuit .. 1 jour).
     pub daylight: f32,
     /// La fusée a décollé.

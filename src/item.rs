@@ -145,6 +145,13 @@ impl Inventory {
         self.counts[item.index()] += amount;
     }
 
+    /// Met chaque objet à `amount` (mode créatif).
+    pub fn fill(&mut self, amount: u32) {
+        for count in self.counts.iter_mut() {
+            *count = amount;
+        }
+    }
+
     pub fn add_all(&mut self, list: &[(Item, u32)]) {
         for &(item, n) in list {
             self.add(item, n);

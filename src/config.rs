@@ -1,8 +1,18 @@
 //! Constantes d'équilibrage et de rendu, regroupées au même endroit.
 
-pub const MAP_WIDTH: usize = 160;
-pub const MAP_HEIGHT: usize = 160;
+/// Graine du décor de l'écran titre.
 pub const MAP_SEED: u32 = 1337;
+
+// --- Monde infini généré autour du joueur ---
+/// Rayon (en tuiles) dans lequel le terrain et les gisements sont générés.
+pub const GENERATION_RADIUS: f32 = 100.0;
+/// Au-delà de ce rayon, les morceaux de terrain inchangés sont libérés (ils se régénèrent à l'identique).
+pub const KEEP_RADIUS: f32 = 150.0;
+/// Probabilité qu'une cellule de 11x11 tuiles contienne un filon.
+pub const VEIN_CHANCE: f32 = 0.40;
+/// Quantité de minerai par tuile de filon (un filon = 3 à 10 tuiles).
+pub const VEIN_AMOUNT_MIN: u32 = 80;
+pub const VEIN_AMOUNT_MAX: u32 = 200;
 
 /// Pas fixe de la simulation (secondes).
 pub const SIM_STEP: f32 = 1.0 / 60.0;
@@ -31,7 +41,7 @@ pub const BASE_BACKPACK: u32 = 100; // par type d'objet
 pub const HAND_MINE_TIME: f32 = 0.9; // secondes par unité
 
 pub const DEFAULT_ZOOM: f32 = 38.0; // la demi-largeur d'un losange vaut 0.8 x zoom (pixels)
-pub const MIN_ZOOM: f32 = 14.0;
+pub const MIN_ZOOM: f32 = 24.0; // limite la distance de vue : ~35 tuiles autour du joueur
 pub const MAX_ZOOM: f32 = 90.0;
 
 // --- Électricité (puissances en kW, énergie en kW·s) ---

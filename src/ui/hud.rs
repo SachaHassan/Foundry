@@ -52,7 +52,8 @@ pub fn draw_resources(view: &UiView) {
         .collect();
     let r = resources_rect(items.len());
     widgets::panel(r);
-    draw_text(&format!("Sac (max {} / type)", view.rules.backpack), r.x + 12.0, r.y + 22.0, 18.0, widgets::LIGHT);
+    let title = if view.creative { "Créatif : stock infini".to_string() } else { format!("Sac (max {} / type)", view.rules.backpack) };
+    draw_text(&title, r.x + 12.0, r.y + 22.0, 18.0, widgets::LIGHT);
     let (clock, clock_color) = if view.daylight > 0.7 {
         ("Jour", Color::new(1.0, 0.9, 0.5, 1.0))
     } else if view.daylight < 0.3 {

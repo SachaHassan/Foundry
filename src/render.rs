@@ -20,7 +20,7 @@ const CLEARING_RADIUS: f32 = 15.0;
 /// juste après la tuile qu'il occupe, pour passer correctement derrière ou devant les objets.
 pub fn draw_world(world: &World, view: &Viewport, time: f32, darkness: f32, actor: Option<(Vec2, &dyn Fn())>) {
     let terrain = world.terrain();
-    let (x0, y0, x1, y1) = view.visible_tiles(terrain.width() as i32, terrain.height() as i32);
+    let (x0, y0, x1, y1) = view.visible_tiles();
     let on_screen = |t: &Tile| {
         t.origin.x > -t.hw * 2.0
             && t.origin.x < screen_width() + t.hw * 2.0
@@ -81,7 +81,7 @@ pub fn draw_world(world: &World, view: &Viewport, time: f32, darkness: f32, acto
                     }
                     None => match terrain.get(x, y) {
                         Some(Ground::Ore(item)) => draw_deposit(item, terrain.amount(x, y), x, y, &tile, time),
-                        Some(Ground::Grass) => draw_decor(terrain, x, y, &tile, time),
+                        Some(Ground::Grass) => draw_decor(x, y, &tile, time),
                         _ => {}
                     },
                 }
@@ -271,10 +271,9 @@ fn draw_details(x: i32, y: i32, tile: &Tile, dry: f32) {
 // ------------------------------------------------------- Décor (végétation)
 
 /// Taille d'un arbre sur cette tuile, s'il y en a un : forêts en bruit continu,
-/// jamais près du point de départ. Les arbres disparaissent sous les bâtiments.
-fn tree_size(terrain: &Terrain, x: i32, y: i32) -> Option<f32> {
-    let (cx, cy) = (terrain.width() as f32 / 2.0, terrain.height() as f32 / 2.0);
-    let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+/// jamais près du point de départ (l'origine du monde). Les arbres disparaissent sous les bâtiments.
+fn tree_size(x: i32, y: i32) -> Option<f32> {
+    let d = ((x as f32 + 0.5).powi(2) + (y as f32 + 0.5).powi(2)).sqrt(); // distance au point de départ
     if d < CLEARING_RADIUS {
         return None;
     }
@@ -289,8 +288,8 @@ fn tree_size(terrain: &Terrain, x: i32, y: i32) -> Option<f32> {
     (tile_noise(x, y, 300) < density).then(|| 0.8 + 0.5 * tile_noise(x, y, 301))
 }
 
-fn draw_decor(terrain: &Terrain, x: i32, y: i32, tile: &Tile, time: f32) {
-    if let Some(size) = tree_size(terrain, x, y) {
+fn draw_decor(x: i32, y: i32, tile: &Tile, time: f32) {
+    if let Some(size) = tree_size(x, y) {
         draw_tree(x, y, tile, time, size);
         return;
     }

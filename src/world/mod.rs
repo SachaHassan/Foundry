@@ -1,4 +1,4 @@
-//! Le monde : terrain + grille de bâtiments + règles de transfert d'items.
+//! Le monde : terrain infini (généré autour du joueur) + bâtiments + transferts d'items.
 
 mod power;
 mod terrain;
@@ -6,28 +6,36 @@ mod terrain;
 pub use power::{Link, NetStats};
 pub use terrain::{field, tile_noise, Ground, Terrain};
 
-use power::Grid;
-
 use crate::building::{Building, BuildingKind};
+use crate::config::{GENERATION_RADIUS, KEEP_RADIUS};
 use crate::direction::Dir;
 use crate::item::{Inventory, Item};
 use crate::research::{Research, Rules, TechId};
 use crate::save::{Out, Tokens};
+use macroquad::math::Vec2;
+use power::Grid;
+use std::collections::BTreeMap;
 
 pub struct World {
     seed: u32,
     terrain: Terrain,
-    tiles: Vec<Option<Box<dyn Building>>>,
+    /// Bâtiments par coordonnées de tuile (ordre trié : simulation déterministe).
+    buildings: BTreeMap<(i32, i32), Box<dyn Building>>,
     power: Grid,
     tick: u64,
     launched: bool,
 }
 
 impl World {
-    pub fn generate(width: usize, height: usize, seed: u32) -> Self {
-        let terrain = Terrain::generate(width, height, seed);
-        let tiles = (0..width * height).map(|_| None).collect();
-        Self { seed, terrain, tiles, power: Grid::new(), tick: 0, launched: false }
+    pub fn new(seed: u32) -> Self {
+        Self {
+            seed,
+            terrain: Terrain::new(seed),
+            buildings: BTreeMap::new(),
+            power: Grid::new(),
+            tick: 0,
+            launched: false,
+        }
     }
 
     pub fn seed(&self) -> u32 {
@@ -43,30 +51,34 @@ impl World {
         &self.terrain
     }
 
+    /// Génère le terrain autour de `center` (appelé à chaque image : très bon marché tant
+    /// que le joueur reste dans le même morceau).
+    pub fn load_area(&mut self, center: Vec2) {
+        self.terrain.update_area(center, GENERATION_RADIUS, KEEP_RADIUS);
+    }
+
     pub fn building(&self, x: i32, y: i32) -> Option<&dyn Building> {
-        let idx = self.index(x, y)?;
-        self.tiles[idx].as_deref()
+        self.buildings.get(&(x, y)).map(|b| b.as_ref())
     }
 
     pub fn building_mut(&mut self, x: i32, y: i32) -> Option<&mut dyn Building> {
-        let idx = self.index(x, y)?;
-        match self.tiles[idx].as_mut() {
+        match self.buildings.get_mut(&(x, y)) {
             Some(b) => Some(&mut **b),
             None => None,
         }
     }
 
     pub fn can_place(&self, kind: BuildingKind, dir: Dir, x: i32, y: i32) -> bool {
-        let (Some(idx), Some(ground)) = (self.index(x, y), self.terrain.get(x, y)) else {
+        let Some(ground) = self.terrain.get(x, y) else {
             return false;
         };
         if ground == Ground::Water {
             return false;
         }
-        if kind == BuildingKind::Miner && ground.ore().is_none() {
+        if matches!(kind, BuildingKind::Miner | BuildingKind::ElectricMiner) && ground.ore().is_none() {
             return false;
         }
-        match &self.tiles[idx] {
+        match self.buildings.get(&(x, y)) {
             None => true,
             // Reposer le même bâtiment dans une autre direction = le pivoter.
             Some(existing) => existing.kind() == kind && kind.rotatable() && existing.dir() != dir,
@@ -78,17 +90,14 @@ impl World {
         if !self.can_place(kind, dir, x, y) {
             return false;
         }
-        let Some(idx) = self.index(x, y) else {
-            return false;
-        };
-        if let Some(existing) = self.tiles[idx].as_mut() {
+        if let Some(existing) = self.buildings.get_mut(&(x, y)) {
             existing.set_dir(dir);
             return true;
         }
         let ore = self.terrain.get(x, y).and_then(Ground::ore);
         match kind.create(dir, ore) {
             Some(building) => {
-                self.tiles[idx] = Some(building);
+                self.buildings.insert((x, y), building);
                 self.power.mark_dirty();
                 true
             }
@@ -98,8 +107,7 @@ impl World {
 
     /// Démonte un bâtiment : renvoie son type et son contenu.
     pub fn remove(&mut self, x: i32, y: i32) -> Option<(BuildingKind, Inventory)> {
-        let idx = self.index(x, y)?;
-        let mut building = self.tiles[idx].take()?;
+        let mut building = self.buildings.remove(&(x, y))?;
         let contents = building.drain();
         self.power.mark_dirty();
         Some((building.kind(), contents))
@@ -112,18 +120,14 @@ impl World {
 
     /// Écrit le terrain modifié et tous les bâtiments, une ligne par élément.
     pub fn save_lines(&self, out: &mut Vec<String>) {
-        let fresh = Terrain::generate(self.terrain.width(), self.terrain.height(), self.seed);
-        for (x, y, amount) in self.terrain.changes_vs(&fresh) {
+        for (x, y, amount) in self.terrain.changes() {
             out.push(format!("T {x} {y} {amount}"));
         }
-        let width = self.terrain.width();
-        for (idx, tile) in self.tiles.iter().enumerate() {
-            if let Some(building) = tile {
-                let mut line = Out::new("B");
-                line.num(idx % width).num(idx / width).num(building.kind() as usize).dir(building.dir());
-                building.save_state(&mut line);
-                out.push(line.finish());
-            }
+        for (&(x, y), building) in &self.buildings {
+            let mut line = Out::new("B");
+            line.num(x).num(y).num(building.kind() as usize).dir(building.dir());
+            building.save_state(&mut line);
+            out.push(line.finish());
         }
     }
 
@@ -139,11 +143,11 @@ impl World {
                 let (x, y) = (t.i32(), t.i32());
                 let kind = BuildingKind::ALL.get(t.usize()).copied();
                 let dir = t.dir();
-                if let (Some(kind), Some(idx)) = (kind, self.index(x, y)) {
-                    // Minerai factice pour la foreuse : son vrai minerai est relu ensuite.
+                if let Some(kind) = kind {
+                    // Minerai factice pour les foreuses : leur vrai minerai est relu ensuite.
                     if let Some(mut building) = kind.create(dir, Some(Item::IronOre)) {
                         building.load_state(&mut t);
-                        self.tiles[idx] = Some(building);
+                        self.buildings.insert((x, y), building);
                         self.power.mark_dirty();
                     }
                 }
@@ -157,13 +161,13 @@ impl World {
         let mut rules = research.rules().clone();
         rules.daylight = daylight;
         self.update_power(dt, &rules);
-        for building in self.tiles.iter_mut().flatten() {
+        for building in self.buildings.values_mut() {
             building.update(dt, &rules);
         }
 
         let wanted = research.remaining();
         let mut completed = Vec::new();
-        for building in self.tiles.iter_mut().flatten() {
+        for building in self.buildings.values_mut() {
             if let Some(pack) = building.research_tick(dt, &wanted, &rules) {
                 if let Some(id) = research.contribute(pack) {
                     completed.push(id);
@@ -176,7 +180,7 @@ impl World {
 
         self.tick += 1;
         if self.tick % 30 == 0 {
-            self.launched = self.tiles.iter().flatten().any(|b| b.launched());
+            self.launched = self.buildings.values().any(|b| b.launched());
         }
         completed
     }
@@ -185,25 +189,24 @@ impl World {
     /// les objets dont ils ont besoin, même hors de la tête de file : un objet inutile en tête
     /// ne bloque plus l'arrivée des autres ingrédients.
     fn pull_items(&mut self, rules: &Rules) {
-        let width = self.terrain.width();
-        for idx in 0..self.tiles.len() {
-            if !self.tiles[idx].as_ref().is_some_and(|b| b.can_pull()) {
-                continue;
-            }
-            let (x, y) = ((idx % width) as i32, (idx / width) as i32);
+        let consumers: Vec<(i32, i32)> = self
+            .buildings
+            .iter()
+            .filter(|(_, b)| b.can_pull())
+            .map(|(&key, _)| key)
+            .collect();
+        for key in consumers {
             for dir in Dir::ALL {
                 let (dx, dy) = dir.delta();
-                let Some(neighbor) = self.index(x + dx, y + dy) else {
-                    continue;
-                };
-                let candidates = match self.tiles[neighbor].as_ref() {
+                let neighbor = (key.0 + dx, key.1 + dy);
+                let candidates = match self.buildings.get(&neighbor) {
                     Some(n) => n.pullable(dir.opposite()),
                     None => continue,
                 };
                 for item in candidates {
-                    let accepted = self.tiles[idx].as_mut().is_some_and(|b| b.try_input(item, dir, rules));
+                    let accepted = self.buildings.get_mut(&key).is_some_and(|b| b.try_input(item, dir, rules));
                     if accepted {
-                        if let Some(n) = self.tiles[neighbor].as_mut() {
+                        if let Some(n) = self.buildings.get_mut(&neighbor) {
                             n.take_item(item);
                         }
                         break;
@@ -215,47 +218,35 @@ impl World {
 
     /// Chaque bâtiment qui a un item prêt tente de le passer à la tuile visée.
     fn transfer_items(&mut self, rules: &Rules) {
-        let width = self.terrain.width();
-        for idx in 0..self.tiles.len() {
-            let Some((item, dir)) = self.tiles[idx].as_ref().and_then(|b| b.peek_output()) else {
+        let keys: Vec<(i32, i32)> = self.buildings.keys().copied().collect();
+        for key in keys {
+            let Some((item, dir)) = self.buildings.get(&key).and_then(|b| b.peek_output()) else {
                 continue;
             };
-
-            let (x, y) = ((idx % width) as i32, (idx / width) as i32);
             let (dx, dy) = dir.delta();
-            let accepted = match self.index(x + dx, y + dy) {
-                Some(target) => self.tiles[target]
-                    .as_mut()
-                    .is_some_and(|t| t.try_input(item, dir.opposite(), rules)),
-                None => false,
-            };
+            let target = (key.0 + dx, key.1 + dy);
+            let accepted = self
+                .buildings
+                .get_mut(&target)
+                .is_some_and(|t| t.try_input(item, dir.opposite(), rules));
 
             if accepted {
                 let mut mined = false;
-                if let Some(source) = self.tiles[idx].as_mut() {
+                if let Some(source) = self.buildings.get_mut(&key) {
                     source.pop_output();
-                    mined = source.kind() == BuildingKind::Miner;
+                    mined = matches!(source.kind(), BuildingKind::Miner | BuildingKind::ElectricMiner);
                 }
                 if mined {
-                    self.terrain.extract(x, y);
-                    if self.terrain.get(x, y).and_then(Ground::ore).is_none() {
-                        if let Some(source) = self.tiles[idx].as_mut() {
+                    self.terrain.extract(key.0, key.1);
+                    if self.terrain.get(key.0, key.1).and_then(Ground::ore).is_none() {
+                        if let Some(source) = self.buildings.get_mut(&key) {
                             source.set_active(false); // gisement épuisé
                         }
                     }
                 }
-            } else if let Some(source) = self.tiles[idx].as_mut() {
+            } else if let Some(source) = self.buildings.get_mut(&key) {
                 source.output_refused();
             }
-        }
-    }
-
-    fn index(&self, x: i32, y: i32) -> Option<usize> {
-        let (w, h) = (self.terrain.width() as i32, self.terrain.height() as i32);
-        if x < 0 || y < 0 || x >= w || y >= h {
-            None
-        } else {
-            Some((y * w + x) as usize)
         }
     }
 }

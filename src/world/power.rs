@@ -9,10 +9,12 @@ use crate::research::Rules;
 use macroquad::prelude::{vec2, Vec2};
 use std::collections::HashMap;
 
+type Pos = (i32, i32);
+
 /// Un fil, pour le dessin : `a` est toujours un poteau.
 pub struct Link {
-    pub a: (i32, i32),
-    pub b: (i32, i32),
+    pub a: Pos,
+    pub b: Pos,
     pub pole_to_pole: bool,
 }
 
@@ -28,16 +30,23 @@ pub struct NetStats {
 
 pub struct Grid {
     dirty: bool,
-    nets: Vec<Vec<usize>>,
-    net_of: Vec<u32>,
+    nets: Vec<Vec<Pos>>,
+    net_of: HashMap<Pos, u32>,
     stats: Vec<NetStats>,
-    consumers: Vec<usize>,
+    consumers: Vec<Pos>,
     links: Vec<Link>,
 }
 
 impl Grid {
     pub fn new() -> Self {
-        Self { dirty: true, nets: Vec::new(), net_of: Vec::new(), stats: Vec::new(), consumers: Vec::new(), links: Vec::new() }
+        Self {
+            dirty: true,
+            nets: Vec::new(),
+            net_of: HashMap::new(),
+            stats: Vec::new(),
+            consumers: Vec::new(),
+            links: Vec::new(),
+        }
     }
 
     pub fn mark_dirty(&mut self) {
@@ -61,6 +70,10 @@ fn union(parent: &mut [usize], a: usize, b: usize) {
     }
 }
 
+fn center(p: Pos) -> Vec2 {
+    vec2(p.0 as f32 + 0.5, p.1 as f32 + 0.5)
+}
+
 impl World {
     pub fn power_links(&self) -> &[Link] {
         &self.power.links
@@ -68,84 +81,69 @@ impl World {
 
     /// Statistiques du réseau auquel appartient la tuile (None = non raccordé).
     pub fn net_stats_at(&self, x: i32, y: i32) -> Option<NetStats> {
-        let idx = self.index(x, y)?;
-        match self.power.net_of.get(idx).copied().unwrap_or(0) {
-            0 => None,
-            id => self.power.stats.get(id as usize - 1).copied(),
-        }
+        let id = *self.power.net_of.get(&(x, y))?;
+        self.power.stats.get(id as usize - 1).copied()
     }
 
     fn rebuild_power(&mut self) {
-        let width = self.terrain.width();
-        let n = self.tiles.len();
-        let role_of = |tiles: &Vec<Option<Box<dyn crate::building::Building>>>, i: usize| {
-            tiles[i].as_ref().map_or(PowerRole::None, |b| b.kind().power_role())
-        };
-
-        let mut nodes = Vec::new();
-        let mut poles = Vec::new();
-        let mut consumers = Vec::new();
-        for idx in 0..n {
-            match role_of(&self.tiles, idx) {
-                PowerRole::None => {}
-                PowerRole::Pole => {
-                    poles.push(idx);
-                    nodes.push(idx);
-                }
-                PowerRole::Consumer => {
-                    consumers.push(idx);
-                    nodes.push(idx);
-                }
-                _ => nodes.push(idx),
-            }
-        }
-
-        let center = |i: usize| vec2((i % width) as f32 + 0.5, (i / width) as f32 + 0.5);
-        let coords = |i: usize| ((i % width) as i32, (i / width) as i32);
+        // Nœuds : tous les bâtiments qui ont un rôle électrique.
+        let nodes: Vec<(Pos, PowerRole)> = self
+            .buildings
+            .iter()
+            .filter_map(|(&pos, b)| {
+                let role = b.kind().power_role();
+                (role != PowerRole::None).then_some((pos, role))
+            })
+            .collect();
+        let n = nodes.len();
         let mut parent: Vec<usize> = (0..n).collect();
         let mut links = Vec::new();
 
-        for &p in &poles {
-            let pc: Vec2 = center(p);
-            for &q in &nodes {
+        for p in 0..n {
+            if nodes[p].1 != PowerRole::Pole {
+                continue;
+            }
+            let pc = center(nodes[p].0);
+            for q in 0..n {
                 if q == p {
                     continue;
                 }
-                let q_is_pole = role_of(&self.tiles, q) == PowerRole::Pole;
+                let q_is_pole = nodes[q].1 == PowerRole::Pole;
                 if q_is_pole && q < p {
-                    continue; // paire déjà traitée
+                    continue; // paire de poteaux déjà traitée
                 }
                 let reach = if q_is_pole { POLE_LINK_RANGE } else { POLE_SUPPLY_RANGE };
-                if pc.distance(center(q)) <= reach {
+                if pc.distance(center(nodes[q].0)) <= reach {
                     union(&mut parent, p, q);
-                    links.push(Link { a: coords(p), b: coords(q), pole_to_pole: q_is_pole });
+                    links.push(Link { a: nodes[p].0, b: nodes[q].0, pole_to_pole: q_is_pole });
                 }
             }
         }
 
         // Un réseau n'existe que s'il contient au moins un poteau.
         let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
-        for &i in &nodes {
+        for i in 0..n {
             let root = find(&mut parent, i);
             groups.entry(root).or_default().push(i);
         }
-        let mut nets: Vec<Vec<usize>> = groups
+        let mut nets: Vec<Vec<Pos>> = groups
             .into_values()
-            .filter(|g| g.iter().any(|&i| role_of(&self.tiles, i) == PowerRole::Pole))
+            .filter(|g| g.iter().any(|&i| nodes[i].1 == PowerRole::Pole))
+            .map(|g| g.into_iter().map(|i| nodes[i].0).collect())
             .collect();
         nets.sort_by_key(|g| g[0]);
 
-        let mut net_of = vec![0u32; n];
+        let mut net_of = HashMap::new();
         for (k, net) in nets.iter().enumerate() {
-            for &i in net {
-                net_of[i] = k as u32 + 1;
+            for &pos in net {
+                net_of.insert(pos, k as u32 + 1);
             }
         }
 
         self.power.stats = vec![NetStats::default(); nets.len()];
         self.power.nets = nets;
         self.power.net_of = net_of;
-        self.power.consumers = consumers;
+        self.power.consumers = nodes.iter().filter(|(_, r)| *r == PowerRole::Consumer).map(|(p, _)| *p).collect();
         self.power.links = links;
         self.power.dirty = false;
     }
@@ -158,9 +156,9 @@ impl World {
 
         // Les consommateurs hors réseau ne reçoivent rien.
         for k in 0..self.power.consumers.len() {
-            let idx = self.power.consumers[k];
-            if self.power.net_of[idx] == 0 {
-                if let Some(b) = self.tiles[idx].as_mut() {
+            let pos = self.power.consumers[k];
+            if !self.power.net_of.contains_key(&pos) {
+                if let Some(b) = self.buildings.get_mut(&pos) {
                     b.set_power(0.0);
                 }
             }
@@ -170,8 +168,8 @@ impl World {
             let members = std::mem::take(&mut self.power.nets[net_id]);
 
             let (mut supply, mut demand, mut stored, mut capacity) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
-            for &i in &members {
-                if let Some(b) = self.tiles[i].as_ref() {
+            for pos in &members {
+                if let Some(b) = self.buildings.get(pos) {
                     match b.kind().power_role() {
                         PowerRole::Producer => supply += b.power_capacity(rules),
                         PowerRole::Consumer => demand += b.power_demand(),
@@ -203,8 +201,8 @@ impl World {
             }
             let load = if supply > 0.0 { (used / supply).min(1.0) } else { 0.0 };
 
-            for &i in &members {
-                if let Some(b) = self.tiles[i].as_mut() {
+            for pos in &members {
+                if let Some(b) = self.buildings.get_mut(pos) {
                     match b.kind().power_role() {
                         PowerRole::Producer => b.set_load(load, dt),
                         PowerRole::Consumer => b.set_power(satisfaction),

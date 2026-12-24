@@ -1,10 +1,10 @@
 //! L'application : enchaîne écran titre, partie, pause et paramètres,
-//! et possède l'audio, les réglages et le fichier de sauvegarde.
+//! et possède l'audio, les réglages et les fichiers de sauvegarde (un par mode de jeu).
 
 use crate::audio::{Audio, Sfx};
-use crate::config::*;
+use crate::config::MAP_SEED;
 use crate::game::Game;
-use crate::persist::{self, Settings, SAVE_FILE};
+use crate::persist::{self, Settings};
 use crate::render;
 use crate::ui::menu::{self, PauseChoice, TitleChoice};
 use crate::viewport::Viewport;
@@ -27,11 +27,16 @@ pub struct App {
     audio: Audio,
     backdrop: World,
     backdrop_view: Viewport,
-    has_save: bool,
-    save_playtime: Option<f32>,
+    /// Temps de jeu des sauvegardes existantes : [survie, créatif].
+    saves: [Option<f32>; 2],
     message: Option<(String, f32)>,
     fullscreen_applied: bool,
     quit: bool,
+}
+
+/// Temps de jeu inscrit dans la sauvegarde d'un mode (None = pas de sauvegarde).
+fn read_slot(creative: bool) -> Option<f32> {
+    persist::read(persist::save_file(creative)).map(|text| persist::peek_playtime(&text).unwrap_or(0.0))
 }
 
 impl App {
@@ -41,18 +46,17 @@ impl App {
         if settings.fullscreen {
             set_fullscreen(true);
         }
-        let save = persist::read(SAVE_FILE);
-        let center = vec2(MAP_WIDTH as f32 / 2.0, MAP_HEIGHT as f32 / 2.0);
+        let mut backdrop = World::new(MAP_SEED);
+        backdrop.load_area(Vec2::ZERO);
         Self {
             screen: Screen::Title,
             game: None,
             fullscreen_applied: settings.fullscreen,
             settings,
             audio,
-            backdrop: World::generate(MAP_WIDTH, MAP_HEIGHT, MAP_SEED),
-            backdrop_view: Viewport::new(center, 40.0),
-            has_save: save.is_some(),
-            save_playtime: save.as_deref().and_then(persist::peek_playtime),
+            backdrop,
+            backdrop_view: Viewport::new(Vec2::ZERO, 40.0),
+            saves: [read_slot(false), read_slot(true)],
             message: None,
             quit: false,
         }
@@ -60,6 +64,11 @@ impl App {
 
     pub fn should_quit(&self) -> bool {
         self.quit
+    }
+
+    /// Mode de la partie en cours (faux s'il n'y en a pas).
+    fn current_creative(&self) -> bool {
+        self.game.as_ref().map_or(false, |g| g.creative())
     }
 
     // ------------------------------------------------------------ Mise à jour
@@ -114,7 +123,7 @@ impl App {
         match screen {
             Screen::Title => {
                 self.draw_backdrop(time);
-                if let Some(choice) = menu::title(self.has_save, self.save_playtime, time) {
+                if let Some(choice) = menu::title(self.saves, time) {
                     self.audio.play(Sfx::Click);
                     self.on_title(choice);
                 }
@@ -132,7 +141,8 @@ impl App {
                 if let Some(game) = &self.game {
                     game.draw_scene(time, false);
                 }
-                if let Some(choice) = menu::pause(self.has_save) {
+                let has_save = self.saves[self.current_creative() as usize].is_some();
+                if let Some(choice) = menu::pause(has_save) {
                     self.audio.play(Sfx::Click);
                     self.on_pause(choice);
                 }
@@ -160,9 +170,8 @@ impl App {
     }
 
     fn draw_backdrop(&mut self, time: f32) {
-        let spawn = vec2(MAP_WIDTH as f32 / 2.0, MAP_HEIGHT as f32 / 2.0);
         let drift = vec2((time * 0.05).sin() * 18.0, (time * 0.04).cos() * 12.0);
-        self.backdrop_view.set_center(spawn + drift);
+        self.backdrop_view.set_center(drift);
         clear_background(Color::new(0.05, 0.06, 0.07, 1.0));
         render::draw_world(&self.backdrop, &self.backdrop_view, time, 0.0, None);
     }
@@ -182,8 +191,8 @@ impl App {
 
     fn on_title(&mut self, choice: TitleChoice) {
         match choice {
-            TitleChoice::Continue => self.load_game(),
-            TitleChoice::NewGame => self.new_game(),
+            TitleChoice::Continue { creative } => self.load_game(creative),
+            TitleChoice::NewGame { creative } => self.new_game(creative),
             TitleChoice::Settings => self.screen = Screen::Settings { from_pause: false },
             TitleChoice::Quit => self.quit = true,
         }
@@ -193,7 +202,7 @@ impl App {
         match choice {
             PauseChoice::Resume => self.screen = Screen::Playing,
             PauseChoice::Save => self.save(false),
-            PauseChoice::Load => self.load_game(),
+            PauseChoice::Load => self.load_game(self.current_creative()),
             PauseChoice::Settings => self.screen = Screen::Settings { from_pause: true },
             PauseChoice::Title => {
                 self.save(true); // filet de sécurité avant de quitter la partie
@@ -216,25 +225,25 @@ impl App {
         }
     }
 
-    fn new_game(&mut self) {
+    fn new_game(&mut self, creative: bool) {
         let millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(1);
         let seed = (millis % 1_000_000) as u32 + 1;
-        self.game = Some(Game::new_game(seed));
+        self.game = Some(Game::new_game(seed, creative));
         self.screen = Screen::Playing;
     }
 
-    fn load_game(&mut self) {
-        match persist::read(SAVE_FILE) {
+    fn load_game(&mut self, creative: bool) {
+        match persist::read(persist::save_file(creative)) {
             Some(text) => match Game::from_save(&text) {
                 Some(game) => {
                     self.game = Some(game);
                     self.screen = Screen::Playing;
                     self.say("Partie chargée");
                 }
-                None => self.say("Sauvegarde illisible"),
+                None => self.say("Sauvegarde illisible (ancienne version ?)"),
             },
             None => self.say("Aucune sauvegarde trouvée"),
         }
@@ -244,12 +253,12 @@ impl App {
         let Some(game) = &self.game else {
             return;
         };
-        let result = persist::write(SAVE_FILE, &game.to_save_string());
+        let creative = game.creative();
+        let result = persist::write(persist::save_file(creative), &game.to_save_string());
         let playtime = game.playtime();
         match result {
             Ok(()) => {
-                self.has_save = true;
-                self.save_playtime = Some(playtime);
+                self.saves[creative as usize] = Some(playtime);
                 self.say(if auto { "Sauvegarde automatique" } else { "Partie sauvegardée" });
             }
             Err(e) => self.say(&format!("Échec de la sauvegarde : {e}")),

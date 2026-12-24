@@ -5,7 +5,17 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-pub const SAVE_FILE: &str = "save.txt";
+const SURVIVAL_SAVE: &str = "save.txt";
+const CREATIVE_SAVE: &str = "save_creative.txt";
+
+/// Un emplacement de sauvegarde par mode de jeu.
+pub fn save_file(creative: bool) -> &'static str {
+    if creative {
+        CREATIVE_SAVE
+    } else {
+        SURVIVAL_SAVE
+    }
+}
 const SETTINGS_FILE: &str = "settings.txt";
 
 /// Dossier de données propre à l'OS (AppData, Application Support, ~/.local/share).

@@ -32,7 +32,7 @@ const SLOT_KEYS: [KeyCode; 11] = [
     KeyCode::Minus,
 ];
 
-const SAVE_HEADER: &str = "FOUNDRY 2";
+const SAVE_HEADER: &str = "FOUNDRY 3";
 
 /// Ce que `Game::update` demande à l'application.
 pub struct Flow {
@@ -61,13 +61,15 @@ pub struct Game {
     show_help: bool,
     sfx: Vec<Sfx>,
     pause_requested: bool,
+    /// Mode créatif : stock infini, tout débloqué, construction gratuite.
+    creative: bool,
 }
 
 impl Game {
-    pub fn new(seed: u32) -> Self {
-        let spawn = vec2(MAP_WIDTH as f32 / 2.0 + 0.5, MAP_HEIGHT as f32 / 2.0 + 0.5);
+    pub fn new(seed: u32, creative: bool) -> Self {
+        let spawn = vec2(0.5, 0.5); // l'origine du monde
         let mut game = Self {
-            world: World::generate(MAP_WIDTH, MAP_HEIGHT, seed),
+            world: World::new(seed),
             research: Research::new(),
             player: Player::new(spawn),
             view: Viewport::new(spawn, DEFAULT_ZOOM),
@@ -86,15 +88,28 @@ impl Game {
             show_help: true,
             sfx: Vec::new(),
             pause_requested: false,
+            creative,
         };
+        game.world.load_area(spawn);
+        if creative {
+            game.research.complete_all();
+        }
         game.refresh_unlocks();
         game
     }
 
-    pub fn new_game(seed: u32) -> Self {
-        let mut game = Self::new(seed);
-        game.toast("Maintenez le clic gauche sur un gisement pour miner à la main");
+    pub fn new_game(seed: u32, creative: bool) -> Self {
+        let mut game = Self::new(seed, creative);
+        if creative {
+            game.toast("Mode créatif : stock infini, tout est débloqué");
+        } else {
+            game.toast("Maintenez le clic gauche sur un gisement pour miner à la main");
+        }
         game
+    }
+
+    pub fn creative(&self) -> bool {
+        self.creative
     }
 
     pub fn playtime(&self) -> f32 {
@@ -111,7 +126,7 @@ impl Game {
     pub fn to_save_string(&self) -> String {
         let mut lines = vec![SAVE_HEADER.to_string()];
         let mut meta = Out::new("M");
-        meta.num(self.world.seed()).num(self.playtime);
+        meta.num(self.world.seed()).num(self.playtime).flag(self.creative);
         lines.push(meta.finish());
         lines.push(self.player.save_line());
         lines.push(self.research.save_line());
@@ -130,8 +145,9 @@ impl Game {
         }
         let seed = meta.u32();
         let playtime = meta.f32();
+        let creative = meta.flag();
 
-        let mut game = Game::new(seed);
+        let mut game = Game::new(seed, creative);
         game.playtime = playtime;
         for line in lines {
             let mut t = Tokens::new(line);
@@ -141,6 +157,7 @@ impl Game {
                 _ => game.world.load_line(line),
             }
         }
+        game.world.load_area(game.player.pos());
         game.refresh_unlocks();
         game.view.set_center(game.player.pos());
         Some(game)
@@ -188,6 +205,13 @@ impl Game {
     pub fn update(&mut self, dt: f32, settings: &Settings) -> Flow {
         self.show_help = settings.show_help;
         self.playtime += dt;
+        self.world.load_area(self.player.pos());
+        if self.creative {
+            // Stock infini : on remet chaque objet au maximum (un cran sous la limite du sac,
+            // pour que le minage et la fabrication à la main restent possibles).
+            let amount = self.research.rules().backpack.saturating_sub(1).max(1);
+            self.player.inventory.fill(amount);
+        }
 
         let mouse: Vec2 = mouse_position().into();
         let over_ui = self.over_ui(mouse);
@@ -377,7 +401,7 @@ impl Game {
         }
         let rotating = self.world.building(x, y).is_some();
         let cost = kind.cost();
-        if !rotating && !self.player.inventory.contains_all(cost) {
+        if !rotating && !self.creative && !self.player.inventory.contains_all(cost) {
             self.warn("Ressources insuffisantes");
             return;
         }
@@ -385,7 +409,9 @@ impl Game {
             if rotating {
                 self.sfx.push(Sfx::Click);
             } else {
-                self.player.inventory.take(cost);
+                if !self.creative {
+                    self.player.inventory.take(cost);
+                }
                 self.sfx.push(Sfx::Place);
             }
         }
@@ -400,8 +426,10 @@ impl Game {
             return;
         }
         if let Some((kind, contents)) = self.world.remove(x, y) {
-            self.player.inventory.add_all(kind.cost());
-            self.player.inventory.merge(&contents);
+            if !self.creative {
+                self.player.inventory.add_all(kind.cost());
+                self.player.inventory.merge(&contents);
+            }
             self.sfx.push(Sfx::Remove);
             if self.inspected == Some((x, y)) {
                 self.inspected = None;
@@ -590,6 +618,7 @@ impl Game {
             toasts: &self.toasts,
             tooltip,
             show_help: self.show_help,
+            creative: self.creative,
             daylight: self.daylight(),
             launched: self.world.launched(),
             time,
@@ -670,7 +699,7 @@ impl Game {
         }
 
         let placeable = self.world.can_place(kind, self.dir, x, y) && self.player.can_reach(x, y, rules);
-        let affordable = existing || self.player.inventory.contains_all(kind.cost());
+        let affordable = existing || self.creative || self.player.inventory.contains_all(kind.cost());
         let color = if !placeable {
             Color::new(1.0, 0.3, 0.3, 0.9)
         } else if !affordable {

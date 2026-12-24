@@ -42,6 +42,18 @@ impl Research {
         !self.is_done(id) && id.def().requires.iter().all(|&r| self.is_done(r))
     }
 
+    /// Mode créatif : toutes les technologies sont terminées d'emblée.
+    pub fn complete_all(&mut self) {
+        self.done = [true; TECH_COUNT];
+        self.current = None;
+        self.rules = Rules::base();
+        for id in TechId::ALL {
+            for effect in id.def().effects {
+                self.rules.apply(effect);
+            }
+        }
+    }
+
     pub fn select(&mut self, id: TechId) -> bool {
         if self.is_available(id) {
             self.current = Some(id);
