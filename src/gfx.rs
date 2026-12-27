@@ -1,6 +1,7 @@
 //! Utilitaires de dessin 2D à plat (interface, icônes d'items).
 
-use crate::building::Building;
+use crate::building::{draw_surface, Building, BuildingKind};
+use crate::direction::Dir;
 use crate::iso::Tile;
 use crate::item::Item;
 use macroquad::prelude::*;
@@ -38,6 +39,15 @@ pub fn mix(a: Color, b: Color, t: f32) -> Color {
 pub fn draw_preview(building: &dyn Building, area: Rect, time: f32) {
     let tile = Tile::preview(area);
     building.draw(&tile, time);
+}
+
+/// Aperçu de n'importe quel type de construction, y compris les surfaces (sol, passerelle).
+pub fn draw_kind_preview(kind: BuildingKind, dir: Dir, area: Rect, time: f32) {
+    if let Some(building) = kind.create(dir, Some(Item::IronOre)) {
+        draw_preview(building.as_ref(), area, time);
+    } else if let Some(surface) = kind.surface() {
+        draw_surface(surface, &Tile::preview(area), 0, 0);
+    }
 }
 
 // ------------------------------------------------------------ Icônes d'items

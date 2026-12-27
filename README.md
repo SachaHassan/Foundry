@@ -26,6 +26,7 @@ avec les ressources de votre sac. Plus de mode dieu.
 | Inventaire + fabrication manuelle | E |
 | Recherche | T |
 | Livre de craft | B |
+| Carte | M |
 | Pause / menu | Échap |
 
 Portée limitée (cercle blanc) : approchez-vous pour construire, miner ou démonter.
@@ -142,3 +143,25 @@ Il décrit aussi chaque bâtiment (coût, usage). Toute la logique est dans `cra
 - **Sauvegarde** : seules les quantités de minerai modifiées et les bâtiments sont écrits (`T` et `B`). Les anciennes
   sauvegardes (formats 1 et 2) ne sont plus lisibles.
 - Correction : les foreuses électriques épuisent désormais leur gisement comme les foreuses normales.
+
+
+## Carte, structures et constructions (v7)
+
+- **Carte (M)** : plein écran, orientée comme la vue du jeu (le haut de la carte = la touche Z). Elle affiche les zones
+  où vous êtes passé (rayon de 22 tuiles, cases de 4x4 tuiles), vos bâtiments et votre position. Glisser pour déplacer,
+  molette pour zoomer. **Repères** : clic droit sur la carte (ou N pour votre position), saisie d'un nom, choix de
+  couleur ; liste à droite (clic = centrer, x = supprimer), Suppr pour effacer le repère sélectionné. Tout est sauvegardé.
+  Les cases explorées gardent leur couleur même quand le terrain lointain est libéré (`mapdata.rs`).
+- **Structures à explorer** (`world/structures.rs`) : ruines générées de façon déterministe, hors du rayon de départ.
+  Vieille usine (engrenages, fer, batteries, acier...), épave de voiture (cuivre, verre, plastique, carburant),
+  laboratoire abandonné (circuits, silicium, processeurs, packs de science), cabane de mineur (charbon, pierre, minerais),
+  station-service (carburant, plastique, batteries). Cliquez sur une caisse (rien de sélectionné) pour la fouiller :
+  2 à 3 tirages pondérés dans la table du lieu, une seule fois ; elles brillent tant qu'elles sont pleines.
+  Les plans sont de simples tableaux de caractères : en ajouter un = une entrée de `TEMPLATES` et une table de butin.
+- **Constructions** (onglet Construction) : **Mur** (bloque le joueur), **Sol** (dalle : on peut construire dessus),
+  **Passerelle** (sur l'eau : on y marche et on y construit ; débloquée par la recherche Logistique).
+  Les sols et passerelles sont des surfaces (table à part), posées sous les autres bâtiments ; clic droit pour les retirer.
+- **Murs transparents** : tout mur (ruine ou construit) situé devant le joueur, dans un carré de 2 tuiles, passe à 28 %
+  d'opacité. L'opacité est une propriété de `Tile` (`faded`) : n'importe quel objet peut en profiter.
+- Le « Pont » des convoyeurs s'appelle désormais **Croisement**.
+- Format de sauvegarde 4 (lignes `E` explorées, `K` repères, `F` sols) : les versions précédentes ne sont plus lisibles.

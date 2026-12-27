@@ -1,12 +1,14 @@
 //! Le monde : terrain infini (généré autour du joueur) + bâtiments + transferts d'items.
 
 mod power;
+mod structures;
 mod terrain;
 
 pub use power::{Link, NetStats};
-pub use terrain::{field, tile_noise, Ground, Terrain};
+pub use structures::{Material, Site};
+pub use terrain::{field, is_forest, tile_noise, Ground, Terrain};
 
-use crate::building::{Building, BuildingKind};
+use crate::building::{Building, BuildingKind, Surface};
 use crate::config::{GENERATION_RADIUS, KEEP_RADIUS};
 use crate::direction::Dir;
 use crate::item::{Inventory, Item};
@@ -14,6 +16,7 @@ use crate::research::{Research, Rules, TechId};
 use crate::save::{Out, Tokens};
 use macroquad::math::Vec2;
 use power::Grid;
+use structures::roll_loot;
 use std::collections::BTreeMap;
 
 pub struct World {
@@ -21,6 +24,8 @@ pub struct World {
     terrain: Terrain,
     /// Bâtiments par coordonnées de tuile (ordre trié : simulation déterministe).
     buildings: BTreeMap<(i32, i32), Box<dyn Building>>,
+    /// Sols et passerelles construits : sous les autres bâtiments.
+    surfaces: BTreeMap<(i32, i32), Surface>,
     power: Grid,
     tick: u64,
     launched: bool,
@@ -32,6 +37,7 @@ impl World {
             seed,
             terrain: Terrain::new(seed),
             buildings: BTreeMap::new(),
+            surfaces: BTreeMap::new(),
             power: Grid::new(),
             tick: 0,
             launched: false,
@@ -68,11 +74,44 @@ impl World {
         }
     }
 
+    pub fn surface(&self, x: i32, y: i32) -> Option<Surface> {
+        self.surfaces.get(&(x, y)).copied()
+    }
+
+    /// Positions de tous les bâtiments (pour la carte).
+    pub fn building_positions(&self) -> Vec<(i32, i32)> {
+        self.buildings.keys().copied().collect()
+    }
+
+    /// Le joueur peut-il se tenir sur cette tuile ? Ni murs de ruines, ni caisses, ni murs construits,
+    /// ni eau (sauf passerelle).
+    pub fn walkable(&self, x: i32, y: i32) -> bool {
+        let Some(ground) = self.terrain.get(x, y) else {
+            return false;
+        };
+        if ground.is_solid() {
+            return false;
+        }
+        if ground == Ground::Water && self.surface(x, y) != Some(Surface::Bridge) {
+            return false;
+        }
+        !self.buildings.get(&(x, y)).is_some_and(|b| b.kind().blocks_movement())
+    }
+
     pub fn can_place(&self, kind: BuildingKind, dir: Dir, x: i32, y: i32) -> bool {
         let Some(ground) = self.terrain.get(x, y) else {
             return false;
         };
-        if ground == Ground::Water {
+        if ground.is_solid() {
+            return false;
+        }
+        let surface = self.surface(x, y);
+        match kind {
+            BuildingKind::Floor => return ground != Ground::Water && ground.ore().is_none() && surface.is_none(),
+            BuildingKind::Bridge => return ground == Ground::Water && surface.is_none(),
+            _ => {}
+        }
+        if ground == Ground::Water && surface != Some(Surface::Bridge) {
             return false;
         }
         if matches!(kind, BuildingKind::Miner | BuildingKind::ElectricMiner) && ground.ore().is_none() {
@@ -85,10 +124,14 @@ impl World {
         }
     }
 
-    /// Pose un bâtiment, ou pivote celui qui existe déjà (sans perdre son contenu).
+    /// Pose un bâtiment ou une surface, ou pivote le bâtiment qui existe déjà (sans perdre son contenu).
     pub fn place(&mut self, kind: BuildingKind, dir: Dir, x: i32, y: i32) -> bool {
         if !self.can_place(kind, dir, x, y) {
             return false;
+        }
+        if let Some(surface) = kind.surface() {
+            self.surfaces.insert((x, y), surface);
+            return true;
         }
         if let Some(existing) = self.buildings.get_mut(&(x, y)) {
             existing.set_dir(dir);
@@ -105,12 +148,28 @@ impl World {
         }
     }
 
-    /// Démonte un bâtiment : renvoie son type et son contenu.
+    /// Démonte le bâtiment de la tuile, ou à défaut sa surface : renvoie son type et son contenu.
     pub fn remove(&mut self, x: i32, y: i32) -> Option<(BuildingKind, Inventory)> {
-        let mut building = self.buildings.remove(&(x, y))?;
-        let contents = building.drain();
-        self.power.mark_dirty();
-        Some((building.kind(), contents))
+        if let Some(mut building) = self.buildings.remove(&(x, y)) {
+            let contents = building.drain();
+            self.power.mark_dirty();
+            return Some((building.kind(), contents));
+        }
+        let surface = self.surfaces.remove(&(x, y))?;
+        Some((surface.kind(), Inventory::default()))
+    }
+
+    /// Fouille une caisse de ruine : renvoie le lieu et le butin, une seule fois.
+    pub fn open_container(&mut self, x: i32, y: i32) -> Option<(Site, Vec<(Item, u32)>)> {
+        let Some(Ground::Container(site)) = self.terrain.get(x, y) else {
+            return None;
+        };
+        if self.terrain.amount(x, y) == 0 {
+            return None;
+        }
+        let loot = roll_loot(self.seed, site, x, y);
+        self.terrain.set_amount(x, y, 0);
+        Some((site, loot))
     }
 
     /// Minage manuel d'une unité.
@@ -122,6 +181,9 @@ impl World {
     pub fn save_lines(&self, out: &mut Vec<String>) {
         for (x, y, amount) in self.terrain.changes() {
             out.push(format!("T {x} {y} {amount}"));
+        }
+        for (&(x, y), surface) in &self.surfaces {
+            out.push(format!("F {x} {y} {}", *surface as usize));
         }
         for (&(x, y), building) in &self.buildings {
             let mut line = Out::new("B");
@@ -138,6 +200,11 @@ impl World {
             Some("T") => {
                 let (x, y, amount) = (t.i32(), t.i32(), t.u32());
                 self.terrain.set_amount(x, y, amount);
+            }
+            Some("F") => {
+                let (x, y) = (t.i32(), t.i32());
+                let surface = if t.usize() == 1 { Surface::Bridge } else { Surface::Floor };
+                self.surfaces.insert((x, y), surface);
             }
             Some("B") => {
                 let (x, y) = (t.i32(), t.i32());

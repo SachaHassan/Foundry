@@ -82,9 +82,7 @@ pub fn book(state: &UiState, view: &UiView, events: &mut Vec<UiEvent>) {
                 let row = Rect::new(r.x + 12.0, list_top + (n - start) as f32 * row_h, 250.0, row_h - 4.0);
                 let click = widgets::row(row, true, kind == selected);
                 if known {
-                    if let Some(preview) = kind.create(Dir::Right, Some(Item::IronOre)) {
-                        gfx::draw_preview(preview.as_ref(), Rect::new(row.x + 1.0, row.y + 1.0, 30.0, 30.0), view.time);
-                    }
+                    gfx::draw_kind_preview(kind, Dir::Right, Rect::new(row.x + 1.0, row.y + 1.0, 30.0, 30.0), view.time);
                     draw_text(kind.label(), row.x + 42.0, row.y + 22.0, 19.0, WHITE);
                 } else {
                     draw_circle(row.x + 17.0, row.y + 16.0, 9.0, Color::new(0.25, 0.25, 0.3, 1.0));
@@ -235,9 +233,7 @@ fn building_detail(kind: BuildingKind, view: &UiView, a: Rect) {
 
     let frame = Rect::new(x, y, 64.0, 64.0);
     gfx::fill(frame, Color::new(0.0, 0.0, 0.0, 0.4));
-    if let Some(preview) = kind.create(Dir::Right, Some(Item::IronOre)) {
-        gfx::draw_preview(preview.as_ref(), frame, view.time);
-    }
+    gfx::draw_kind_preview(kind, Dir::Right, frame, view.time);
     draw_text(kind.label(), x + 80.0, y + 28.0, 32.0, WHITE);
     if kind.rotatable() {
         draw_text("Pivotable avec R", x + 80.0, y + 52.0, 17.0, widgets::GREY);

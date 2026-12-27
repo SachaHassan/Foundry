@@ -10,6 +10,7 @@ mod game;
 mod gfx;
 mod iso;
 mod item;
+mod mapdata;
 mod persist;
 mod player;
 mod recipes;

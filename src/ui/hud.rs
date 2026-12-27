@@ -31,7 +31,7 @@ fn tab_rect(i: usize, count: usize) -> Rect {
 
 /// Zone de la barre de construction : onglets + cases.
 pub fn hotbar_bounds(n: usize) -> Rect {
-    let half = (n as f32 * (SLOT + GAP)).max(540.0) / 2.0 + GAP;
+    let half = (n as f32 * (SLOT + GAP)).max(720.0) / 2.0 + GAP;
     let top = tabs_y() - GAP;
     Rect::new(screen_width() / 2.0 - half, top, half * 2.0, screen_height() - top)
 }
@@ -96,7 +96,7 @@ pub fn draw_help() {
         "Clic d. : démonter (remboursé)",
         "R : pivoter   X : désélectionner",
         "E : inventaire   T : recherche",
-        "B : livre de craft   Échap : pause",
+        "B : livre de craft   M : carte   Échap : pause",
         "Tab : changer d'onglet de construction",
         "Maj + clic g. : ouvrir un bâtiment",
     ];
@@ -131,9 +131,7 @@ pub fn draw_hotbar(view: &UiView, events: &mut Vec<UiEvent>) {
         gfx::fill(r, Color::new(0.0, 0.0, 0.0, 0.45));
 
         let dir = if selected { view.dir } else { Dir::Right };
-        if let Some(preview) = kind.create(dir, Some(Item::IronOre)) {
-            gfx::draw_preview(preview.as_ref(), gfx::inset(r, 0.04), view.time);
-        }
+        gfx::draw_kind_preview(kind, dir, gfx::inset(r, 0.04), view.time);
         if !view.player.contains_all(kind.cost()) {
             gfx::fill(r, Color::new(0.0, 0.0, 0.0, 0.5)); // trop cher pour l'instant
         }

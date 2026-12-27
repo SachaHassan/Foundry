@@ -59,6 +59,11 @@ impl<'a> Tokens<'a> {
         self.it.next()
     }
 
+    /// Tous les mots restants, séparés par une espace (nom d'un repère).
+    pub fn rest(&mut self) -> String {
+        self.it.by_ref().collect::<Vec<_>>().join(" ")
+    }
+
     pub fn u32(&mut self) -> u32 {
         self.it.next().and_then(|t| t.parse::<u32>().ok()).unwrap_or(0)
     }

@@ -2,17 +2,19 @@
 //! sauvegarde/chargement. Les écrans (titre, pause) sont gérés par `App`.
 
 use crate::audio::Sfx;
-use crate::building::{BuildingKind, Category, Inspect, PowerRole};
+use crate::building::{draw_surface, BuildingKind, Category, Inspect, PowerRole};
 use crate::config::*;
 use crate::craftbook;
 use crate::direction::Dir;
 use crate::item::Item;
+use crate::mapdata::{self, MapData};
 use crate::persist::Settings;
 use crate::player::Player;
 use crate::recipes::RecipeId;
 use crate::render;
 use crate::research::{Research, TechId};
 use crate::save::{Out, Tokens};
+use crate::ui::map::{MapContext, MapScreen};
 use crate::ui::{self, Toast, UiEvent, UiState, UiView};
 use crate::viewport::Viewport;
 use crate::world::{Ground, World};
@@ -32,7 +34,7 @@ const SLOT_KEYS: [KeyCode; 11] = [
     KeyCode::Minus,
 ];
 
-const SAVE_HEADER: &str = "FOUNDRY 3";
+const SAVE_HEADER: &str = "FOUNDRY 4";
 
 /// Ce que `Game::update` demande à l'application.
 pub struct Flow {
@@ -63,6 +65,10 @@ pub struct Game {
     pause_requested: bool,
     /// Mode créatif : stock infini, tout débloqué, construction gratuite.
     creative: bool,
+    /// Carte : zones explorées et repères (touche M).
+    map: MapData,
+    map_screen: MapScreen,
+    last_cell: (i32, i32),
 }
 
 impl Game {
@@ -89,6 +95,9 @@ impl Game {
             sfx: Vec::new(),
             pause_requested: false,
             creative,
+            map: MapData::new(),
+            map_screen: MapScreen::new(),
+            last_cell: (i32::MIN, i32::MIN),
         };
         game.world.load_area(spawn);
         if creative {
@@ -131,6 +140,7 @@ impl Game {
         lines.push(self.player.save_line());
         lines.push(self.research.save_line());
         self.world.save_lines(&mut lines);
+        self.map.save_lines(&mut lines);
         lines.join("\n")
     }
 
@@ -154,6 +164,7 @@ impl Game {
             match t.word() {
                 Some("P") => game.player.load(&mut t),
                 Some("R") => game.research.load(&mut t),
+                Some("E") | Some("K") => game.map.load_line(line),
                 _ => game.world.load_line(line),
             }
         }
@@ -212,6 +223,28 @@ impl Game {
             let amount = self.research.rules().backpack.saturating_sub(1).max(1);
             self.player.inventory.fill(amount);
         }
+        self.explore();
+
+        if is_key_pressed(KeyCode::M) {
+            if self.map_screen.open {
+                if !self.map_screen.typing() {
+                    self.map_screen.close();
+                }
+            } else {
+                self.close_windows();
+                self.inspected = None;
+                self.player.stop_mining();
+                self.map_screen.open_at(self.player.pos());
+                self.sfx.push(Sfx::Open);
+            }
+        }
+        if self.map_screen.open {
+            // La carte est modale : pas de contrôles de jeu, mais l'usine continue de tourner.
+            self.map_screen.update(&mut self.map, self.player.pos());
+            self.step_simulation(dt);
+            self.tick_toasts(dt);
+            return self.make_flow(dt, settings);
+        }
 
         let mouse: Vec2 = mouse_position().into();
         let over_ui = self.over_ui(mouse);
@@ -234,7 +267,10 @@ impl Game {
                 self.inspected = None;
             }
         }
+        self.make_flow(dt, settings)
+    }
 
+    fn make_flow(&mut self, dt: f32, settings: &Settings) -> Flow {
         let mut flow = Flow { pause: std::mem::take(&mut self.pause_requested), autosave: false };
         if settings.autosave_minutes > 0 {
             self.autosave_timer += dt;
@@ -244,6 +280,17 @@ impl Game {
             }
         }
         flow
+    }
+
+    /// Révèle la carte autour du joueur dès qu'il change de case (4x4 tuiles).
+    fn explore(&mut self) {
+        let pos = self.player.pos();
+        let size = mapdata::CELL as f32;
+        let cell = ((pos.x / size).floor() as i32, (pos.y / size).floor() as i32);
+        if cell != self.last_cell {
+            self.last_cell = cell;
+            self.map.reveal(&self.world, pos, 22.0, 8.0);
+        }
     }
 
     fn over_ui(&self, mouse: Vec2) -> bool {
@@ -348,7 +395,12 @@ impl Game {
         let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
 
         if is_mouse_button_down(MouseButton::Right) {
-            self.try_remove(bx, by);
+            self.try_remove(bx, by, is_mouse_button_pressed(MouseButton::Right));
+        }
+
+        // Fouiller une caisse de ruine (rien de sélectionné)
+        if is_mouse_button_pressed(MouseButton::Left) && self.selected.is_none() && !shift && self.try_loot(bx, by) {
+            return;
         }
 
         let has_building = self.world.building(bx, by).is_some();
@@ -384,11 +436,34 @@ impl Game {
         let (x, y) = self.view.tile_at(mouse);
         for (dx, dy) in [(1, 1), (1, 0), (0, 1)] {
             let (tx, ty) = (x + dx, y + dy);
-            if self.world.building(tx, ty).is_some() && self.view.hits_tile(tx, ty, 0.3, mouse) {
+            let tall = self.world.building(tx, ty).is_some() || self.world.terrain().get(tx, ty).is_some_and(|g| g.is_solid());
+            if tall && self.view.hits_tile(tx, ty, 0.3, mouse) {
                 return (tx, ty);
             }
         }
         (x, y)
+    }
+
+    /// Fouille la caisse visée si elle est pleine. Renvoie vrai si le clic a été consommé.
+    fn try_loot(&mut self, x: i32, y: i32) -> bool {
+        let full = matches!(self.world.terrain().get(x, y), Some(Ground::Container(_))) && self.world.terrain().amount(x, y) > 0;
+        if !full {
+            return false;
+        }
+        if !self.player.can_reach(x, y, self.research.rules()) {
+            self.warn("Trop loin !");
+            return true;
+        }
+        if let Some((site, loot)) = self.world.open_container(x, y) {
+            let mut parts = Vec::new();
+            for (item, n) in loot {
+                self.player.inventory.add(item, n);
+                parts.push(format!("+{} {}", n, item.label()));
+            }
+            self.toast(&format!("{} : {}", site.container_label(), parts.join(", ")));
+            self.sfx.push(Sfx::Craft);
+        }
+        true
     }
 
     fn try_place(&mut self, kind: BuildingKind, x: i32, y: i32) {
@@ -399,7 +474,13 @@ impl Game {
             self.warn("Trop loin !");
             return;
         }
-        let rotating = self.world.building(x, y).is_some();
+        let (px, py) = (self.player.pos().x.floor() as i32, self.player.pos().y.floor() as i32);
+        if kind.blocks_movement() && (px, py) == (x, y) {
+            self.warn("Vous êtes sur cette case");
+            return;
+        }
+        // Poser un sol ou une passerelle n'est jamais une rotation, même sous un bâtiment.
+        let rotating = kind.surface().is_none() && self.world.building(x, y).is_some();
         let cost = kind.cost();
         if !rotating && !self.creative && !self.player.inventory.contains_all(cost) {
             self.warn("Ressources insuffisantes");
@@ -417,8 +498,10 @@ impl Game {
         }
     }
 
-    fn try_remove(&mut self, x: i32, y: i32) {
-        if self.world.building(x, y).is_none() {
+    /// Démonte le bâtiment visé ; un sol ou une passerelle seulement sur un clic (pas en maintenant).
+    fn try_remove(&mut self, x: i32, y: i32, fresh_click: bool) {
+        let has_building = self.world.building(x, y).is_some();
+        if !has_building && !(fresh_click && self.world.surface(x, y).is_some()) {
             return;
         }
         if !self.player.can_reach(x, y, self.research.rules()) {
@@ -589,6 +672,12 @@ impl Game {
 
     /// Interface par-dessus la scène ; applique les événements qu'elle produit.
     pub fn draw_hud(&mut self, time: f32) {
+        if self.map_screen.open {
+            let positions = self.world.building_positions();
+            let ctx = MapContext { player: self.player.pos(), facing: self.player.facing(), buildings: &positions, time };
+            self.map_screen.draw(&self.map, &ctx);
+            return;
+        }
         let mouse: Vec2 = mouse_position().into();
         let events = self.build_ui(mouse, time);
         self.apply_events(events);
@@ -654,7 +743,12 @@ impl Game {
         match self.world.terrain().get(x, y)? {
             Ground::Ore(item) => Some(format!("{} : {} restants", item.label(), self.world.terrain().amount(x, y))),
             Ground::Water => Some("Eau".to_string()),
-            Ground::Grass => None,
+            Ground::Container(site) => {
+                let state = if self.world.terrain().amount(x, y) > 0 { "clic : fouiller" } else { "vide" };
+                Some(format!("{} ({})", site.container_label(), state))
+            }
+            Ground::Wall(_) => Some("Mur en ruine".to_string()),
+            Ground::Floor(_) | Ground::Grass => None,
         }
     }
 
@@ -675,7 +769,7 @@ impl Game {
             let (bx, by) = self.pick_building(mouse);
             let target = if self.world.building(bx, by).is_some() {
                 Some((bx, by))
-            } else if ground.ore().is_some() {
+            } else if ground.ore().is_some() || matches!(ground, Ground::Container(_)) {
                 Some((x, y))
             } else {
                 None
@@ -708,7 +802,9 @@ impl Game {
             Color::new(0.3, 1.0, 0.4, 0.9)
         };
         tile.quad(0.0, 0.0, 1.0, 1.0, 0.0, Color::new(color.r, color.g, color.b, 0.28));
-        if !existing {
+        if let Some(surface) = kind.surface() {
+            draw_surface(surface, &tile, x, y);
+        } else if !existing {
             if let Some(ghost) = kind.create(self.dir, ground.ore()) {
                 ghost.draw(&tile, time);
             }

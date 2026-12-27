@@ -2,12 +2,13 @@
 //! 1. eau (en contrebas)  2. terre (prairies, falaises, sable)  3. ombres des bâtiments
 //! 4. objets du fond vers l'avant (gisements, arbres, bâtiments, joueur)  5. fils, ambiance, nuit.
 
+use crate::building::{draw_surface, BuildingKind};
 use crate::direction::Dir;
 use crate::gfx::{self, mix};
 use crate::iso::{self, Tile};
 use crate::item::Item;
 use crate::viewport::Viewport;
-use crate::world::{field, tile_noise, Ground, Terrain, World};
+use crate::world::{field, tile_noise, Ground, Material, Site, Terrain, World};
 use macroquad::prelude::*;
 use std::f32::consts::PI;
 
@@ -47,6 +48,13 @@ pub fn draw_world(world: &World, view: &Viewport, time: f32, darkness: f32, acto
             if let Some(ground) = terrain.get(x, y) {
                 if ground != Ground::Water {
                     draw_land(terrain, x, y, &tile);
+                    if let Ground::Floor(material) = ground {
+                        draw_ruin_floor(material, x, y, &tile);
+                    }
+                }
+                // Sols et passerelles construits par le joueur
+                if let Some(surface) = world.surface(x, y) {
+                    draw_surface(surface, &tile, x, y);
                 }
             }
         }
@@ -54,12 +62,12 @@ pub fn draw_world(world: &World, view: &Viewport, time: f32, darkness: f32, acto
     // 3. Ombres des bâtiments
     for y in y0..=y1 {
         for x in x0..=x1 {
-            if let Some(building) = world.building(x, y) {
-                if building.kind().casts_shadow() {
-                    let tile = view.tile(x, y);
-                    if on_screen(&tile) {
-                        tile.shadow();
-                    }
+            let solid = terrain.get(x, y).is_some_and(|g| g.is_solid());
+            let casts = solid || world.building(x, y).is_some_and(|b| b.kind().casts_shadow());
+            if casts {
+                let tile = view.tile(x, y);
+                if on_screen(&tile) {
+                    tile.shadow();
                 }
             }
         }
@@ -73,7 +81,13 @@ pub fn draw_world(world: &World, view: &Viewport, time: f32, darkness: f32, acto
             if on_screen(&tile) {
                 match world.building(x, y) {
                     Some(building) => {
-                        building.draw(&tile, time);
+                        // Les murs deviennent transparents quand le joueur est derrière.
+                        let drawn = if building.kind() == BuildingKind::Wall {
+                            tile.faded(wall_alpha(x, y, actor_tile))
+                        } else {
+                            tile
+                        };
+                        building.draw(&drawn, time);
                         let radius = building.light_radius();
                         if radius > 0.0 {
                             lights.push((tile, radius));
@@ -81,7 +95,9 @@ pub fn draw_world(world: &World, view: &Viewport, time: f32, darkness: f32, acto
                     }
                     None => match terrain.get(x, y) {
                         Some(Ground::Ore(item)) => draw_deposit(item, terrain.amount(x, y), x, y, &tile, time),
-                        Some(Ground::Grass) => draw_decor(x, y, &tile, time),
+                        Some(Ground::Grass) if world.surface(x, y).is_none() => draw_decor(x, y, &tile, time),
+                        Some(Ground::Wall(material)) => draw_ruin_wall(material, x, y, &tile.faded(wall_alpha(x, y, actor_tile))),
+                        Some(Ground::Container(site)) => draw_container(site, terrain.amount(x, y) > 0, x, y, &tile, time),
                         _ => {}
                     },
                 }
@@ -511,5 +527,205 @@ fn draw_night(lights: &[(Tile, f32)], darkness: f32) {
                 Color::new(1.0, 0.85, 0.5, 0.07 * darkness),
             );
         }
+    }
+}
+
+// ------------------------------------------------------ Ruines et structures
+
+/// Opacité d'un mur : les murs situés devant le joueur (qui le masqueraient à l'écran)
+/// deviennent presque transparents, que le joueur soit dans la structure ou juste derrière.
+fn wall_alpha(x: i32, y: i32, actor: Option<(i32, i32)>) -> f32 {
+    let Some((px, py)) = actor else {
+        return 1.0;
+    };
+    let (dx, dy) = (x - px, y - py);
+    if (0..=2).contains(&dx) && (0..=2).contains(&dy) && (dx, dy) != (0, 0) {
+        0.28
+    } else {
+        1.0
+    }
+}
+
+/// (couleur du mur, couleur d'accent) selon le matériau.
+fn material_colors(m: Material) -> (Color, Color) {
+    match m {
+        Material::Concrete => (Color::new(0.56, 0.55, 0.52, 1.0), Color::new(0.32, 0.31, 0.29, 1.0)),
+        Material::Metal => (Color::new(0.50, 0.42, 0.36, 1.0), Color::new(0.62, 0.32, 0.18, 1.0)),
+        Material::Wood => (Color::new(0.50, 0.36, 0.22, 1.0), Color::new(0.30, 0.20, 0.12, 1.0)),
+        Material::Brick => (Color::new(0.62, 0.34, 0.27, 1.0), Color::new(0.80, 0.74, 0.62, 1.0)),
+    }
+}
+
+/// Sol de ruine : dalle craquelée, parfois couverte de mousse ou tachée.
+fn draw_ruin_floor(m: Material, x: i32, y: i32, t: &Tile) {
+    let (base, _) = material_colors(m);
+    let floor = mix(base, Color::new(0.33, 0.33, 0.34, 1.0), 0.45);
+    let n = (tile_noise(x, y, 410) - 0.5) * 0.06;
+    t.ground(Color::new(floor.r + n, floor.g + n, floor.b + n, 1.0));
+    let joint = Color::new(0.0, 0.0, 0.0, 0.28);
+    match m {
+        Material::Wood => {
+            for k in 1..4 {
+                let f = k as f32 * 0.25;
+                t.line((f, 0.0, 0.0), (f, 1.0, 0.0), 1.2, joint);
+            }
+        }
+        Material::Metal => {
+            t.line((0.0, 0.5, 0.0), (1.0, 0.5, 0.0), 1.2, joint);
+            t.line((0.5, 0.0, 0.0), (0.5, 1.0, 0.0), 1.2, joint);
+            for (u, v) in [(0.1_f32, 0.1_f32), (0.9, 0.1), (0.1, 0.9), (0.9, 0.9)] {
+                t.disc(u, v, 0.0, 0.025, Color::new(0.8, 0.8, 0.8, 0.3));
+            }
+        }
+        _ => {
+            t.line((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 1.2, joint);
+            t.line((1.0, 0.0, 0.0), (1.0, 1.0, 0.0), 1.2, joint);
+        }
+    }
+    if tile_noise(x, y, 411) > 0.6 {
+        let crack = Color::new(0.0, 0.0, 0.0, 0.45);
+        t.line((0.2, 0.3, 0.0), (0.5, 0.55, 0.0), 1.3, crack);
+        t.line((0.5, 0.55, 0.0), (0.45, 0.85, 0.0), 1.3, crack);
+    }
+    if tile_noise(x, y, 412) > 0.55 {
+        t.disc(0.3 + 0.4 * tile_noise(x, y, 413), 0.3 + 0.4 * tile_noise(x, y, 414), 0.0, 0.14, Color::new(0.2, 0.42, 0.18, 0.45));
+    }
+    if tile_noise(x, y, 415) > 0.82 {
+        t.disc(0.25 + 0.5 * tile_noise(x, y, 416), 0.25 + 0.5 * tile_noise(x, y, 417), 0.0, 0.10, Color::new(0.08, 0.06, 0.04, 0.4));
+    }
+}
+
+/// Mur de ruine : plus ou moins effondré, avec fenêtres, mousse et gravats.
+fn draw_ruin_wall(m: Material, x: i32, y: i32, t: &Tile) {
+    let (wall, accent) = material_colors(m);
+    let var = (tile_noise(x, y, 400) - 0.5) * 0.08;
+    let base = Color::new(wall.r + var, wall.g + var, wall.b + var, 1.0);
+    let wear = tile_noise(x, y, 401);
+    let h = if wear > 0.86 {
+        0.40 + 0.30 * tile_noise(x, y, 402)
+    } else if wear > 0.62 {
+        0.72
+    } else {
+        0.95
+    };
+    t.block(0.0, 0.0, 1.0, 1.0, 0.0, h, base);
+
+    // Détails de matériau sur les deux faces visibles
+    let dark = Color::new(0.0, 0.0, 0.0, 0.28);
+    match m {
+        Material::Brick => {
+            let mortar = Color::new(accent.r, accent.g, accent.b, 0.55);
+            for z in [0.12_f32, 0.26, 0.40, 0.54, 0.68, 0.82] {
+                if z < h {
+                    t.line((0.0, 1.0, z), (1.0, 1.0, z), 1.0, mortar);
+                    t.line((1.0, 0.0, z), (1.0, 1.0, z), 1.0, mortar);
+                }
+            }
+        }
+        Material::Wood => {
+            for k in 1..4 {
+                let f = k as f32 * 0.25;
+                t.line((f, 1.0, 0.0), (f, 1.0, h), 1.0, dark);
+                t.line((1.0, f, 0.0), (1.0, f, h), 1.0, dark);
+            }
+        }
+        Material::Metal => {
+            for k in 1..8 {
+                let f = k as f32 * 0.125;
+                t.line((f, 1.0, 0.0), (f, 1.0, h), 1.0, dark);
+                t.line((1.0, f, 0.0), (1.0, f, h), 1.0, dark);
+            }
+            // coulures de rouille
+            t.line((0.3, 1.0, h), (0.3, 1.0, h * 0.45), 2.0, Color::new(accent.r, accent.g, accent.b, 0.6));
+            t.line((1.0, 0.65, h), (1.0, 0.65, h * 0.3), 2.0, Color::new(accent.r, accent.g, accent.b, 0.6));
+        }
+        Material::Concrete => {
+            t.line((0.0, 1.0, 0.33), (1.0, 1.0, 0.33), 1.0, dark);
+            t.line((1.0, 0.0, 0.33), (1.0, 1.0, 0.33), 1.0, dark);
+            t.line((0.5, 1.0, 0.1), (0.62, 1.0, h * 0.7), 1.2, Color::new(0.0, 0.0, 0.0, 0.4));
+        }
+    }
+    // Fenêtres sombres
+    if h > 0.8 {
+        if tile_noise(x, y, 403) > 0.7 {
+            t.face_v(1.0, 0.28, 0.72, h * 0.38, h * 0.78, Color::new(0.05, 0.06, 0.08, 0.9));
+        }
+        if tile_noise(x, y, 404) > 0.7 {
+            t.face_u(1.0, 0.28, 0.72, h * 0.38, h * 0.78, Color::new(0.04, 0.05, 0.07, 0.9));
+        }
+    }
+    // Mousse au pied et gravats au sommet des murs effondrés
+    if tile_noise(x, y, 405) > 0.5 {
+        t.face_v(1.0, 0.1, 0.6, 0.0, 0.12, Color::new(0.2, 0.4, 0.17, 0.7));
+    }
+    if h < 0.95 {
+        t.block(0.15, 0.2, 0.4, 0.55, h, h + 0.10, gfx::darken(base, 0.10));
+        t.block(0.60, 0.5, 0.85, 0.8, h, h + 0.06, gfx::darken(base, 0.20));
+    }
+}
+
+/// Caisse, épave ou armoire à fouiller. Pleine : étincelle qui attire l'œil ; vide : ouverte et ternie.
+fn draw_container(site: Site, full: bool, x: i32, y: i32, t: &Tile, time: f32) {
+    let dim = if full { 1.0 } else { 0.62 };
+    let c = |r: f32, g: f32, b: f32| Color::new(r * dim, g * dim, b * dim, 1.0);
+    match site {
+        Site::Factory => {
+            t.block(0.2, 0.2, 0.8, 0.8, 0.0, 0.40, c(0.46, 0.40, 0.24));
+            t.face_v(0.8, 0.2, 0.8, 0.12, 0.18, c(0.15, 0.13, 0.10));
+            t.face_u(0.8, 0.2, 0.8, 0.12, 0.18, c(0.12, 0.10, 0.08));
+            if full {
+                t.block(0.18, 0.18, 0.82, 0.82, 0.40, 0.46, c(0.52, 0.45, 0.28));
+            } else {
+                t.quad(0.26, 0.26, 0.74, 0.74, 0.401, Color::new(0.04, 0.04, 0.05, 1.0));
+            }
+        }
+        Site::Car => {
+            let rust = c(0.55, 0.28, 0.20);
+            for (u, v) in [(0.22_f32, 0.22_f32), (0.78, 0.22), (0.22, 0.78), (0.78, 0.78)] {
+                t.block(u - 0.07, v - 0.07, u + 0.07, v + 0.07, 0.0, 0.12, Color::new(0.07, 0.07, 0.08, 1.0));
+            }
+            t.block(0.10, 0.25, 0.90, 0.75, 0.08, 0.26, rust);
+            t.block(0.28, 0.30, 0.70, 0.70, 0.26, 0.44, gfx::darken(rust, 0.10));
+            t.face_v(0.70, 0.32, 0.66, 0.29, 0.41, Color::new(0.14, 0.20, 0.25, 0.9));
+            if !full {
+                t.quad(0.12, 0.28, 0.40, 0.72, 0.261, Color::new(0.04, 0.04, 0.05, 1.0)); // capot ouvert
+            }
+        }
+        Site::Laboratory => {
+            t.block(0.22, 0.22, 0.78, 0.78, 0.0, 0.72, c(0.80, 0.83, 0.86));
+            t.face_v(0.78, 0.28, 0.72, 0.1, 0.62, c(0.60, 0.64, 0.70));
+            t.line((0.5, 0.78, 0.1), (0.5, 0.78, 0.62), 1.2, Color::new(0.0, 0.0, 0.0, 0.4));
+            let lamp = if !full {
+                Color::new(0.8, 0.2, 0.2, 1.0)
+            } else if (time * 2.0).sin() > 0.0 {
+                Color::new(0.3, 1.0, 0.5, 1.0)
+            } else {
+                Color::new(0.1, 0.4, 0.2, 1.0)
+            };
+            t.disc(0.7, 0.7, 0.73, 0.035, lamp);
+        }
+        Site::Hut => {
+            t.block(0.2, 0.25, 0.8, 0.75, 0.0, 0.28, c(0.50, 0.34, 0.20));
+            t.block(0.18, 0.23, 0.82, 0.77, 0.28, 0.38, c(0.58, 0.40, 0.24));
+            let band = c(0.18, 0.15, 0.13);
+            t.face_v(0.77, 0.28, 0.34, 0.0, 0.38, band);
+            t.face_v(0.77, 0.66, 0.72, 0.0, 0.38, band);
+            t.face_v(0.77, 0.46, 0.54, 0.22, 0.34, c(0.9, 0.75, 0.25));
+        }
+        Site::Station => {
+            t.block(0.30, 0.30, 0.70, 0.70, 0.0, 0.55, c(0.78, 0.18, 0.15));
+            t.block(0.28, 0.28, 0.72, 0.72, 0.55, 0.62, c(0.90, 0.90, 0.90));
+            t.face_v(0.70, 0.36, 0.64, 0.30, 0.50, Color::new(0.10, 0.12, 0.15, 1.0));
+            t.line((0.7, 0.5, 0.45), (0.85, 0.62, 0.12), 2.0, Color::new(0.05, 0.05, 0.05, 1.0));
+        }
+    }
+    if full {
+        let tw = (time * 3.0 + x as f32 * 1.7 + y as f32 * 0.9).sin() * 0.5 + 0.5;
+        let p = t.pt(0.5, 0.5, 0.95);
+        let r = t.hw * 0.07 * (0.6 + 0.8 * tw);
+        let col = Color::new(1.0, 0.95, 0.6, 0.5 + 0.5 * tw);
+        draw_circle(p.x, p.y, r * 0.5, col);
+        draw_line(p.x - r, p.y, p.x + r, p.y, 1.5, col);
+        draw_line(p.x, p.y - r, p.x, p.y + r, 1.5, col);
     }
 }

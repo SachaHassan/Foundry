@@ -42,6 +42,8 @@ impl Rules {
             BuildingKind::Furnace,
             BuildingKind::Assembler,
             BuildingKind::Lab,
+            BuildingKind::Wall,
+            BuildingKind::Floor,
         ] {
             rules.buildings[kind as usize] = true;
         }

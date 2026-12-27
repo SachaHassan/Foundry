@@ -40,6 +40,11 @@ impl Player {
         self.pos
     }
 
+    /// Direction du regard (dans le monde).
+    pub fn facing(&self) -> Vec2 {
+        self.facing
+    }
+
     /// `input` est exprimé dans l'espace de l'écran (x vers la droite, y vers le bas).
     /// On le convertit en direction du monde (projection isométrique 2:1 inverse) pour que
     /// chaque touche déplace le joueur dans la direction visuelle correspondante :
@@ -67,10 +72,7 @@ impl Player {
     }
 
     fn walkable(world: &World, p: Vec2) -> bool {
-        matches!(
-            world.terrain().get(p.x.floor() as i32, p.y.floor() as i32),
-            Some(ground) if ground != Ground::Water
-        )
+        world.walkable(p.x.floor() as i32, p.y.floor() as i32)
     }
 
     pub fn can_reach(&self, x: i32, y: i32, rules: &Rules) -> bool {

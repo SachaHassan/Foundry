@@ -84,10 +84,14 @@ pub static TECHS: [TechDef; TECH_COUNT] = [
     // ------------------------------------------------------------ Palier 1
     TechDef {
         name: "Logistique",
-        desc: "Débloque le routeur et le pont (jonction).",
+        desc: "Débloque le routeur, le croisement et la passerelle (pour traverser l'eau).",
         cost: &[(R, 10)],
         requires: &[],
-        effects: &[Effect::UnlockBuilding(BuildingKind::Router), Effect::UnlockBuilding(BuildingKind::Junction)],
+        effects: &[
+            Effect::UnlockBuilding(BuildingKind::Router),
+            Effect::UnlockBuilding(BuildingKind::Junction),
+            Effect::UnlockBuilding(BuildingKind::Bridge),
+        ],
     },
     TechDef {
         name: "Convoyeurs rapides",

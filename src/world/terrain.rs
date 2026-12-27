@@ -5,6 +5,7 @@
 //! Les gisements sont des filons de 3 à 10 tuiles : chaque cellule de 11x11 tuiles porte au plus un filon,
 //! dont la forme est une petite croissance aléatoire contenue dans la cellule.
 
+use super::structures::{cell_structure, Material, Site, STRUCT_CELL};
 use crate::config::{VEIN_AMOUNT_MAX, VEIN_AMOUNT_MIN, VEIN_CHANCE};
 use crate::item::Item;
 use macroquad::math::{vec2, Vec2};
@@ -22,6 +23,12 @@ pub enum Ground {
     Grass,
     Water,
     Ore(Item),
+    /// Sol d'une ruine (praticable, on peut construire dessus).
+    Floor(Material),
+    /// Mur d'une ruine (infranchissable).
+    Wall(Material),
+    /// Caisse, épave ou armoire à fouiller (quantité 1 = pleine, 0 = déjà fouillée).
+    Container(Site),
 }
 
 impl Ground {
@@ -31,6 +38,16 @@ impl Ground {
             _ => None,
         }
     }
+
+    /// Bloque le passage et la construction.
+    pub fn is_solid(self) -> bool {
+        matches!(self, Ground::Wall(_) | Ground::Container(_))
+    }
+}
+
+/// Forêt ? (même critère que le décor et la carte)
+pub fn is_forest(x: i32, y: i32) -> bool {
+    field(x as f32 / 8.0, y as f32 / 8.0, 501) > 0.58
 }
 
 struct Chunk {
@@ -192,6 +209,23 @@ fn generate_chunk(seed: u32, starters: &[Vein], cx: i32, cy: i32) -> Chunk {
     // Filons garantis près du départ, plus riches
     for (item, tiles) in starters {
         place(*item, tiles, 2);
+    }
+
+    // Structures à explorer (par-dessus le reste)
+    let water = |x: i32, y: i32| is_water(seed, x, y);
+    for sy in y0.div_euclid(STRUCT_CELL)..=(y0 + CHUNK - 1).div_euclid(STRUCT_CELL) {
+        for sx in x0.div_euclid(STRUCT_CELL)..=(x0 + CHUNK - 1).div_euclid(STRUCT_CELL) {
+            if let Some(placed) = cell_structure(seed, sx, sy, &water) {
+                for ((x, y), ground) in placed.tiles() {
+                    if x < x0 || y < y0 || x >= x0 + CHUNK || y >= y0 + CHUNK {
+                        continue;
+                    }
+                    let idx = ((y - y0) * CHUNK + (x - x0)) as usize;
+                    cells[idx] = ground;
+                    amounts[idx] = if matches!(ground, Ground::Container(_)) { 1 } else { 0 };
+                }
+            }
+        }
     }
 
     Chunk { cells, amounts, modified: false }

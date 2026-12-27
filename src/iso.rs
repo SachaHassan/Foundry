@@ -3,6 +3,7 @@
 //! Une `Tile` est une tuile projetée à l'écran. Ses coordonnées locales sont `(u, v)` dans [0, 1]²
 //! (u suit l'axe X du monde, v l'axe Y) plus une hauteur `z` (1.0 ~ la moitié d'une largeur de tuile).
 //! Les bâtiments se dessinent uniquement avec ces primitives : ils ignorent le zoom et la caméra.
+//! `alpha` permet de rendre n'importe quel objet translucide (murs qui masquent le joueur).
 
 use crate::direction::Dir;
 use crate::gfx::{darken, lighten};
@@ -18,6 +19,8 @@ pub struct Tile {
     pub hh: f32,
     /// Pixels par unité de hauteur.
     pub zh: f32,
+    /// Opacité appliquée à tout ce qui est dessiné avec cette tuile (1 = opaque).
+    pub alpha: f32,
 }
 
 fn tri_quad(a: Vec2, b: Vec2, c: Vec2, d: Vec2, color: Color) {
@@ -39,7 +42,7 @@ pub fn ellipse(c: Vec2, rx: f32, ry: f32, color: Color) {
 
 impl Tile {
     pub fn new(origin: Vec2, hw: f32) -> Self {
-        Self { origin, hw, hh: hw * 0.5, zh: hw * 0.95 }
+        Self { origin, hw, hh: hw * 0.5, zh: hw * 0.95, alpha: 1.0 }
     }
 
     /// Tuile réduite pour dessiner un bâtiment dans une case d'interface.
@@ -47,6 +50,15 @@ impl Tile {
         let hw = area.w.min(area.h) * 0.40;
         let c = area.center();
         Self::new(vec2(c.x, c.y - hw * 0.5 + area.h * 0.14), hw)
+    }
+
+    /// Même tuile, rendue avec une opacité donnée.
+    pub fn faded(&self, alpha: f32) -> Self {
+        Self { alpha, ..*self }
+    }
+
+    fn tint(&self, c: Color) -> Color {
+        Color::new(c.r, c.g, c.b, c.a * self.alpha)
     }
 
     pub fn pt(&self, u: f32, v: f32, z: f32) -> Vec2 {
@@ -73,23 +85,23 @@ impl Tile {
             vec2(o.x + self.hw + 0.9, o.y + self.hh),
             vec2(o.x, o.y + 2.0 * self.hh + 0.7),
             vec2(o.x - self.hw - 0.9, o.y + self.hh),
-            color,
+            self.tint(color),
         );
     }
 
     /// Rectangle horizontal à la hauteur `z`.
     pub fn quad(&self, u0: f32, v0: f32, u1: f32, v1: f32, z: f32, color: Color) {
-        tri_quad(self.pt(u0, v0, z), self.pt(u1, v0, z), self.pt(u1, v1, z), self.pt(u0, v1, z), color);
+        tri_quad(self.pt(u0, v0, z), self.pt(u1, v0, z), self.pt(u1, v1, z), self.pt(u0, v1, z), self.tint(color));
     }
 
     /// Face verticale dans le plan v = const (face avant-gauche).
     pub fn face_v(&self, v: f32, u0: f32, u1: f32, z0: f32, z1: f32, color: Color) {
-        tri_quad(self.pt(u0, v, z1), self.pt(u1, v, z1), self.pt(u1, v, z0), self.pt(u0, v, z0), color);
+        tri_quad(self.pt(u0, v, z1), self.pt(u1, v, z1), self.pt(u1, v, z0), self.pt(u0, v, z0), self.tint(color));
     }
 
     /// Face verticale dans le plan u = const (face avant-droite).
     pub fn face_u(&self, u: f32, v0: f32, v1: f32, z0: f32, z1: f32, color: Color) {
-        tri_quad(self.pt(u, v0, z1), self.pt(u, v1, z1), self.pt(u, v1, z0), self.pt(u, v0, z0), color);
+        tri_quad(self.pt(u, v0, z1), self.pt(u, v1, z1), self.pt(u, v1, z0), self.pt(u, v0, z0), self.tint(color));
     }
 
     /// Pavé plein : dessus clair, face gauche moyenne, face droite sombre, arêtes soulignées.
@@ -98,7 +110,7 @@ impl Tile {
         self.face_u(u1, v0, v1, z0, z1, darken(base, 0.42));
         self.quad(u0, v0, u1, v1, z1, lighten(base, 0.04));
         let (a, b, c) = (self.pt(u0, v1, z1), self.pt(u1, v1, z1), self.pt(u1, v0, z1));
-        let (edge, th) = (lighten(base, 0.22), (self.hw * 0.03).max(1.0));
+        let (edge, th) = (self.tint(lighten(base, 0.22)), (self.hw * 0.03).max(1.0));
         draw_line(a.x, a.y, b.x, b.y, th, edge);
         draw_line(b.x, b.y, c.x, c.y, th, edge);
     }
@@ -106,6 +118,7 @@ impl Tile {
     /// Disque horizontal.
     pub fn disc(&self, u: f32, v: f32, z: f32, r: f32, color: Color) {
         const N: usize = 18;
+        let color = self.tint(color);
         let c = self.pt(u, v, z);
         let mut prev = self.pt(u + r, v, z);
         for i in 1..=N {
@@ -118,6 +131,7 @@ impl Tile {
 
     pub fn ring(&self, u: f32, v: f32, z: f32, r: f32, thickness: f32, color: Color) {
         const N: usize = 24;
+        let color = self.tint(color);
         let mut prev = self.pt(u + r, v, z);
         for i in 1..=N {
             let a = i as f32 / N as f32 * TAU;
@@ -129,7 +143,7 @@ impl Tile {
 
     pub fn line(&self, a: (f32, f32, f32), b: (f32, f32, f32), thickness: f32, color: Color) {
         let (p, q) = (self.pt(a.0, a.1, a.2), self.pt(b.0, b.1, b.2));
-        draw_line(p.x, p.y, q.x, q.y, thickness, color);
+        draw_line(p.x, p.y, q.x, q.y, thickness, self.tint(color));
     }
 
     /// Petit triangle indiquant la face de sortie.
@@ -137,7 +151,7 @@ impl Tile {
         let tip = self.dir_pt(dir, 0.97, 0.0, z);
         let a = self.dir_pt(dir, 0.76, -0.17, z);
         let b = self.dir_pt(dir, 0.76, 0.17, z);
-        draw_triangle(tip, a, b, color);
+        draw_triangle(tip, a, b, self.tint(color));
     }
 
     /// Contour du losange au sol.

@@ -9,6 +9,7 @@ mod launchpad;
 mod logistics;
 mod miner;
 mod power;
+mod structure;
 
 pub use inspect::{Action, FilterPick, Inspect, RecipePick};
 
@@ -25,6 +26,9 @@ use logistics::{Junction, Router, Sorter};
 use crate::iso::Tile;
 use miner::Miner;
 use power::{Accumulator, Generator, Lamp, PowerPole, SolarPanel};
+use structure::Wall;
+
+pub use structure::draw_surface;
 
 /// Comportement commun à tous les bâtiments (1 bâtiment = 1 tuile).
 pub trait Building {
@@ -125,6 +129,22 @@ pub enum PowerRole {
     Storage,
 }
 
+/// Surfaces posées au sol, sous les autres bâtiments : elles ne sont pas des `Building`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Surface {
+    Floor,
+    Bridge,
+}
+
+impl Surface {
+    pub fn kind(self) -> BuildingKind {
+        match self {
+            Surface::Floor => BuildingKind::Floor,
+            Surface::Bridge => BuildingKind::Bridge,
+        }
+    }
+}
+
 /// Onglets de la barre de construction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
@@ -132,10 +152,17 @@ pub enum Category {
     Production,
     Power,
     Facilities,
+    Construction,
 }
 
 impl Category {
-    pub const ALL: [Category; 4] = [Category::Logistics, Category::Production, Category::Power, Category::Facilities];
+    pub const ALL: [Category; 5] = [
+        Category::Logistics,
+        Category::Production,
+        Category::Power,
+        Category::Facilities,
+        Category::Construction,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -143,6 +170,7 @@ impl Category {
             Category::Production => "Production",
             Category::Power => "Énergie",
             Category::Facilities => "Installations",
+            Category::Construction => "Construction",
         }
     }
 }
@@ -173,11 +201,15 @@ pub enum BuildingKind {
     // Installations
     Lab,
     LaunchPad,
+    // Construction
+    Wall,
+    Floor,
+    Bridge,
 }
 
 impl BuildingKind {
-    pub const COUNT: usize = 20;
-    pub const ALL: [BuildingKind; 20] = [
+    pub const COUNT: usize = 23;
+    pub const ALL: [BuildingKind; 23] = [
         BuildingKind::Belt,
         BuildingKind::FastBelt,
         BuildingKind::Router,
@@ -198,6 +230,9 @@ impl BuildingKind {
         BuildingKind::Lamp,
         BuildingKind::Lab,
         BuildingKind::LaunchPad,
+        BuildingKind::Wall,
+        BuildingKind::Floor,
+        BuildingKind::Bridge,
     ];
 
     pub fn category(self) -> Category {
@@ -221,6 +256,7 @@ impl BuildingKind {
             | BuildingKind::Accumulator
             | BuildingKind::Lamp => Category::Power,
             BuildingKind::Lab | BuildingKind::LaunchPad => Category::Facilities,
+            BuildingKind::Wall | BuildingKind::Floor | BuildingKind::Bridge => Category::Construction,
         }
     }
 
@@ -245,7 +281,7 @@ impl BuildingKind {
             BuildingKind::FastBelt => "Convoyeur rapide",
             BuildingKind::Router => "Routeur",
             BuildingKind::Sorter => "Trieur",
-            BuildingKind::Junction => "Pont",
+            BuildingKind::Junction => "Croisement",
             BuildingKind::Chest => "Coffre",
             BuildingKind::Miner => "Foreuse",
             BuildingKind::ElectricMiner => "Foreuse électrique",
@@ -261,6 +297,9 @@ impl BuildingKind {
             BuildingKind::Lamp => "Lampadaire",
             BuildingKind::Lab => "Laboratoire",
             BuildingKind::LaunchPad => "Pas de tir",
+            BuildingKind::Wall => "Mur",
+            BuildingKind::Floor => "Sol (dalle)",
+            BuildingKind::Bridge => "Passerelle",
         }
     }
 
@@ -286,6 +325,9 @@ impl BuildingKind {
             BuildingKind::Lamp => "Éclaire les alentours la nuit. Électricité : 6 kW.",
             BuildingKind::Lab => "Consomme des packs de science pour la recherche (touche T).",
             BuildingKind::LaunchPad => "Livrez-lui des pièces de fusée et du carburant : le lancement est l'objectif final.",
+            BuildingKind::Wall => "Bloque le passage. Devient transparent quand vous êtes derrière.",
+            BuildingKind::Floor => "Dalle posée au sol : on peut construire dessus. Pas sur un gisement.",
+            BuildingKind::Bridge => "Se pose sur l'eau : on peut y marcher et y construire.",
         }
     }
 
@@ -311,6 +353,9 @@ impl BuildingKind {
             BuildingKind::Lamp => &[(Item::IronPlate, 2), (Item::Glass, 2), (Item::CopperPlate, 1)],
             BuildingKind::Lab => &[(Item::IronPlate, 6), (Item::Gear, 4), (Item::Circuit, 4)],
             BuildingKind::LaunchPad => &[(Item::Steel, 40), (Item::Processor, 20), (Item::Plastic, 20), (Item::Brick, 30)],
+            BuildingKind::Wall => &[(Item::Stone, 4)],
+            BuildingKind::Floor => &[(Item::Stone, 1)],
+            BuildingKind::Bridge => &[(Item::IronPlate, 2)],
         }
     }
 
@@ -333,7 +378,21 @@ impl BuildingKind {
     }
 
     pub fn casts_shadow(self) -> bool {
-        !matches!(self, BuildingKind::Belt | BuildingKind::FastBelt)
+        !matches!(self, BuildingKind::Belt | BuildingKind::FastBelt | BuildingKind::Floor | BuildingKind::Bridge)
+    }
+
+    /// Surfaces (sol, passerelle) : posées dans une table à part, sous les autres bâtiments.
+    pub fn surface(self) -> Option<Surface> {
+        match self {
+            BuildingKind::Floor => Some(Surface::Floor),
+            BuildingKind::Bridge => Some(Surface::Bridge),
+            _ => None,
+        }
+    }
+
+    /// Infranchissable pour le joueur.
+    pub fn blocks_movement(self) -> bool {
+        matches!(self, BuildingKind::Wall)
     }
 
     /// Fabrique le bâtiment. `ore` = minerai présent sous la tuile (pour les foreuses).
@@ -358,6 +417,9 @@ impl BuildingKind {
             BuildingKind::Lamp => Box::new(Lamp::new()),
             BuildingKind::Lab => Box::new(Lab::new()),
             BuildingKind::LaunchPad => Box::new(LaunchPad::new()),
+            BuildingKind::Wall => Box::new(Wall::new()),
+            // Surfaces : pas d'objet `Building`, voir `World::place`.
+            BuildingKind::Floor | BuildingKind::Bridge => return None,
         };
         Some(building)
     }
