@@ -147,11 +147,14 @@ Il décrit aussi chaque bâtiment (coût, usage). Toute la logique est dans `cra
 
 ## Carte, structures et constructions (v7)
 
-- **Carte (M)** : plein écran, orientée comme la vue du jeu (le haut de la carte = la touche Z). Elle affiche les zones
-  où vous êtes passé (rayon de 22 tuiles, cases de 4x4 tuiles), vos bâtiments et votre position. Glisser pour déplacer,
+- **Carte (M)** : plein écran, orientée comme la vue du jeu (le haut de la carte = la touche Z). Elle reste volontairement
+  sobre : terre en vert uni, eau en bleu, ruines en gris-brun. Les ressources ne sont pas affichées : c'est aux joueurs
+  de les noter avec des repères. Elle montre les zones où vous êtes passé (rayon de 22 tuiles, cases de 4x4 tuiles),
+  vos bâtiments et votre position. Glisser pour déplacer,
   molette pour zoomer. **Repères** : clic droit sur la carte (ou N pour votre position), saisie d'un nom, choix de
   couleur ; liste à droite (clic = centrer, x = supprimer), Suppr pour effacer le repère sélectionné. Tout est sauvegardé.
-  Les cases explorées gardent leur couleur même quand le terrain lointain est libéré (`mapdata.rs`).
+  Les cases explorées gardent leur couleur même quand le terrain lointain est libéré (`mapdata.rs`) ; les sauvegardes
+  de l'ancienne carte détaillée sont converties à la lecture.
 - **Structures à explorer** (`world/structures.rs`) : ruines générées de façon déterministe, hors du rayon de départ.
   Vieille usine (engrenages, fer, batteries, acier...), épave de voiture (cuivre, verre, plastique, carburant),
   laboratoire abandonné (circuits, silicium, processeurs, packs de science), cabane de mineur (charbon, pierre, minerais),

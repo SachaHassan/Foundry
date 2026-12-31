@@ -10,7 +10,7 @@ use std::f32::consts::SQRT_2;
 
 const PANEL_W: f32 = 270.0;
 const HEADER_H: f32 = 48.0;
-const LEGEND_H: f32 = 140.0;
+const LEGEND_H: f32 = 90.0;
 const MAX_NAME: usize = 24;
 
 const COLORS: [Color; 8] = [
@@ -26,20 +26,9 @@ const COLORS: [Color; 8] = [
 
 fn code_color(code: u8) -> Color {
     match code {
-        md::GRASS => Color::new(0.22, 0.42, 0.22, 1.0),
-        md::FOREST => Color::new(0.12, 0.30, 0.16, 1.0),
+        md::LAND => Color::new(0.24, 0.45, 0.24, 1.0),
         md::WATER => Color::new(0.15, 0.35, 0.62, 1.0),
-        md::IRON => Color::new(0.60, 0.68, 0.85, 1.0),
-        md::COPPER => Color::new(0.90, 0.55, 0.30, 1.0),
-        md::STONE => Color::new(0.65, 0.64, 0.60, 1.0),
-        md::COAL => Color::new(0.08, 0.08, 0.10, 1.0),
-        md::SAND => Color::new(0.88, 0.80, 0.52, 1.0),
-        md::OIL => Color::new(0.35, 0.18, 0.45, 1.0),
-        md::RUIN_FLOOR => Color::new(0.45, 0.45, 0.48, 1.0),
-        md::RUIN_WALL => Color::new(0.30, 0.30, 0.34, 1.0),
-        md::LOOT => Color::new(1.0, 0.85, 0.2, 1.0),
-        md::OPENED => Color::new(0.50, 0.45, 0.25, 1.0),
-        md::BRIDGE => Color::new(0.55, 0.38, 0.22, 1.0),
+        md::RUIN => Color::new(0.50, 0.46, 0.40, 1.0),
         _ => Color::new(0.0, 0.0, 0.0, 0.0),
     }
 }
@@ -403,24 +392,11 @@ impl MapScreen {
         }
 
         // Légende
-        const LEGEND: [(u8, &str); 11] = [
-            (md::WATER, "Eau"),
-            (md::FOREST, "Forêt"),
-            (md::IRON, "Fer"),
-            (md::COPPER, "Cuivre"),
-            (md::STONE, "Pierre"),
-            (md::COAL, "Charbon"),
-            (md::SAND, "Sable"),
-            (md::OIL, "Pétrole"),
-            (md::RUIN_FLOOR, "Ruines"),
-            (md::LOOT, "Butin"),
-            (md::BRIDGE, "Passerelle"),
-        ];
+        const LEGEND: [(u8, &str); 3] = [(md::LAND, "Terre"), (md::WATER, "Eau"), (md::RUIN, "Ruines")];
         let top = panel.y + panel.h - LEGEND_H + 8.0;
         draw_text("Légende", panel.x + 12.0, top + 10.0, 18.0, widgets::LIGHT);
         for (i, (code, label)) in LEGEND.iter().enumerate() {
-            let (col, row) = (i % 2, i / 2);
-            let (x, y) = (panel.x + 12.0 + col as f32 * 125.0, top + 22.0 + row as f32 * 18.0);
+            let (x, y) = (panel.x + 12.0, top + 22.0 + i as f32 * 18.0);
             draw_rectangle(x, y, 12.0, 12.0, code_color(*code));
             draw_text(label, x + 18.0, y + 11.0, 15.0, widgets::LIGHT);
         }

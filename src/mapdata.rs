@@ -2,9 +2,8 @@
 //! Les cases explorées gardent leur couleur : elles restent affichées même quand le terrain est libéré.
 
 use crate::building::Surface;
-use crate::item::Item;
 use crate::save::{Out, Tokens};
-use crate::world::{is_forest, Ground, World};
+use crate::world::{Ground, World};
 use macroquad::math::{vec2, Vec2};
 use std::collections::HashMap;
 
@@ -13,30 +12,21 @@ pub const CELL: i32 = 4;
 /// Cases de carte par côté d'un morceau de terrain (16 / 4).
 const PER_CHUNK: i32 = 4;
 
-// Codes de couleur d'une case (0 = inexploré).
-pub const GRASS: u8 = 1;
-pub const FOREST: u8 = 2;
+// Codes de couleur d'une case (0 = inexploré). La carte reste volontairement sobre :
+// terre, eau, ruines. Les ressources, c'est au joueur de les noter avec des repères.
+// Les valeurs sont celles de l'ancienne carte détaillée : les sauvegardes déjà écrites restent lisibles.
+pub const LAND: u8 = 1;
 pub const WATER: u8 = 3;
-pub const IRON: u8 = 4;
-pub const COPPER: u8 = 5;
-pub const STONE: u8 = 6;
-pub const COAL: u8 = 7;
-pub const SAND: u8 = 8;
-pub const OIL: u8 = 9;
-pub const RUIN_FLOOR: u8 = 10;
-pub const RUIN_WALL: u8 = 11;
-pub const LOOT: u8 = 12;
-pub const OPENED: u8 = 13;
-pub const BRIDGE: u8 = 14;
+pub const RUIN: u8 = 11;
 
-fn ore_code(item: Item) -> u8 {
-    match item {
-        Item::IronOre => IRON,
-        Item::CopperOre => COPPER,
-        Item::Stone => STONE,
-        Item::Coal => COAL,
-        Item::Sand => SAND,
-        _ => OIL,
+/// Ramène un code lu dans une sauvegarde aux trois catégories actuelles
+/// (herbe, forêt, minerais, passerelle... = terre ; sols, murs et caisses de ruines = ruines).
+fn simplify(code: u8) -> u8 {
+    match code {
+        0 => 0,
+        WATER => WATER,
+        10..=13 => RUIN,
+        _ => LAND,
     }
 }
 
@@ -131,7 +121,7 @@ impl MapData {
                 let (cx, cy) = (t.i32(), t.i32());
                 let mut cells = [0u8; 16];
                 for cell in cells.iter_mut() {
-                    *cell = t.u32().min(255) as u8;
+                    *cell = simplify(t.u32().min(255) as u8);
                 }
                 self.cells.insert((cx, cy), cells);
             }
@@ -146,59 +136,33 @@ impl MapData {
     }
 }
 
-/// Couleur dominante d'une case (None si le terrain n'est pas encore généré).
+/// Catégorie d'une case : ruines si elle en contient un morceau, eau si elle est surtout couverte d'eau,
+/// terre sinon (None si le terrain n'est pas encore généré).
 fn cell_code(world: &World, cell: (i32, i32)) -> Option<u8> {
     let terrain = world.terrain();
     let (x0, y0) = (cell.0 * CELL, cell.1 * CELL);
-    let (mut water, mut forest) = (0, 0);
-    let (mut loot, mut opened, mut wall, mut floor, mut bridge) = (false, false, false, false, false);
-    let mut ore: Option<u8> = None;
+    let mut water = 0;
+    let mut ruin = false;
     for ty in 0..CELL {
         for tx in 0..CELL {
             let (x, y) = (x0 + tx, y0 + ty);
             match terrain.get(x, y)? {
+                // Une passerelle compte comme de la terre : on voit où l'on peut traverser.
                 Ground::Water => {
-                    if world.surface(x, y) == Some(Surface::Bridge) {
-                        bridge = true;
-                    } else {
+                    if world.surface(x, y) != Some(Surface::Bridge) {
                         water += 1;
                     }
                 }
-                Ground::Container(_) => {
-                    if terrain.amount(x, y) > 0 {
-                        loot = true;
-                    } else {
-                        opened = true;
-                    }
-                }
-                Ground::Wall(_) => wall = true,
-                Ground::Floor(_) => floor = true,
-                Ground::Ore(item) => ore = Some(ore_code(item)),
-                Ground::Grass => {
-                    if is_forest(x, y) {
-                        forest += 1;
-                    }
-                }
+                Ground::Floor(_) | Ground::Wall(_) | Ground::Container(_) => ruin = true,
+                Ground::Ore(_) | Ground::Grass => {}
             }
         }
     }
-    Some(if loot {
-        LOOT
-    } else if opened {
-        OPENED
-    } else if wall {
-        RUIN_WALL
-    } else if floor {
-        RUIN_FLOOR
-    } else if bridge {
-        BRIDGE
-    } else if let Some(code) = ore {
-        code
+    Some(if ruin {
+        RUIN
     } else if water >= 8 {
         WATER
-    } else if forest >= 6 {
-        FOREST
     } else {
-        GRASS
+        LAND
     })
 }
